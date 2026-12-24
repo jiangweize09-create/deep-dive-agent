@@ -36,14 +36,24 @@ export type Ev =
   | { type: "plan"; term: string; question: string; steps?: PlanStep[]; note?: string }
   | ({ type: "artifact" } & Artifact)
   | { type: "done"; usage?: Usage; ms?: number }
-  | { type: "task"; task_id?: string; skill?: string | null };
+  | { type: "task"; task_id?: string; skill?: SkillRouteMeta | null };
+
+/** 本轮技能路由摘要（SSE task 事件 / 任务快照里带） */
+export type SkillRouteMeta = {
+  industry_id?: string | null;
+  industry_name?: string;
+  industry_source?: "locked" | "auto" | "default" | "restored" | string;
+  method_ids?: string[];
+  method_names?: string[];
+  method_reasons?: Record<string, string[]>;
+};
 
 export type Msg = {
   role: "user" | "assistant";
   /** 本轮关联任务 id（服务端 tasks 表），断线/时间线关联用 */
   taskId?: string;
-  /** 本轮命中的技能包名（服务端返回，可为空） */
-  skillName?: string | null;
+  /** 本轮命中的技能路由（行业包 + 方法辅助包），服务端返回 */
+  skillMeta?: SkillRouteMeta;
   /** 用户消息正文 */
   text?: string;
   /** 发送时间戳（撤回/复制操作条上显示） */

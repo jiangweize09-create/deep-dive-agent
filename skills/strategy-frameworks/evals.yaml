@@ -1,6 +1,0 @@
-name: strategy-frameworks
-cases:
-  - q: "用 SWOT 分析一下我们公司的业务"
-    expect: mention 框架四要素
-    check: contains
-    expect_any: ["优势", "劣势", "机会", "威胁"]

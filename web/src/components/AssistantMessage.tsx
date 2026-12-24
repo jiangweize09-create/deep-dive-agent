@@ -201,6 +201,28 @@ export default function AssistantMessage({
         <LogoMark size={18} />
       </div>
       <div className="msg-body">
+        {msg.skillMeta?.industry_name ? (
+          <div
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              fontSize: 11,
+              color: "var(--muted)",
+              border: "1px solid var(--line)",
+              background: "var(--accent-weak)",
+              borderRadius: 999,
+              padding: "2px 9px",
+              marginBottom: 6,
+            }}
+            title={`路由来源：${msg.skillMeta.industry_source || ""}`}
+          >
+            技能：{msg.skillMeta.industry_name}
+            {msg.skillMeta.method_names?.length
+              ? ` · ${msg.skillMeta.method_names.join(" + ")}（自动叠加）`
+              : ""}
+          </div>
+        ) : null}
         {/* 结论在前：用户来问数是来看答案的，不是来看执行链的 */}
         <Thinking thoughts={thoughts} reasoning={msg.reasoning} live={waiting} />
 

@@ -136,28 +136,51 @@ _graph_cache: dict = {}
 
 
 def build_graph(base_url: str, api_key: str, model: str, allow: list[str] | None = None,
-                skill: str | None = None):
+                routing: dict | None = None):
     from .llm import ReasoningChatOpenAI as ChatOpenAI
-    from ..skills.registry import get_skill, prompt_index, skill_block
+    from ..skills.registry import get_general, get_skill, prompt_index, skill_block
 
     llm = ChatOpenAI(base_url=base_url, api_key=api_key, model=model, temperature=0, timeout=120)
-    sk = get_skill(skill) if skill else None
-    # 控制面工具始终可用（计划审批 / 长期偏好）；业务工具按技能白名单收紧
-    business = make_delegate_tools(base_url, api_key, model, allow)
-    if sk is not None:
-        allowed = set(sk["tools"])
-        business = [t for t in business if t.name in allowed]
-    # 控制面工具：propose_plan（计划审批 HITL）+ save_memory（长期偏好写入）
+
+    # 工具分层（v2）：
+    # - 主 Agent 只装配 routing.delegate_tools 声明的委派工具 + 控制面工具；
+    # - SQL 子 Agent 的工具白名单 = routing.sql_tools（与前端的 tool_allowlist 取交集，None 表示不额外限制）；
+    # - routing=None（老调用/评测单测）时保持旧行为：全部委派工具 + allow 直通。
+    if routing is not None:
+        sql_allow = list(routing.get("sql_tools") or [])
+        if allow:
+            inter = [t for t in sql_allow if t in set(allow)]
+            sql_allow = inter or None   # 交成空则退回不限制，避免 get_tools 误判全开/全关
+        business = make_delegate_tools(base_url, api_key, model, sql_allow or None)
+        dt = set(routing.get("delegate_tools") or [])
+        business = [t for t in business if t.name in dt]
+    else:
+        business = make_delegate_tools(base_url, api_key, model, allow)
+    # 控制面工具：propose_plan（计划审批 HITL）+ save_memory（长期偏好写入）始终可用
     tools = [_make_propose_plan(), make_save_memory_tool()] + business
     llm_tools = llm.bind_tools(tools)
 
-    # 系统提示 = 基础纪律 + 技能包索引（渐进披露第一层）+ 命中技能的步骤块（第二层）
+    # 系统提示 = 基础纪律 + 技能索引（渐进披露第一层）+ 命中行业包/方法包正文（第二层）
     system_prompt = ROUTER_PROMPT
     index = prompt_index()
     if index:
         system_prompt += "\n\n" + index
-    if sk is not None:
-        system_prompt += "\n\n" + skill_block(sk)
+    if routing is not None:
+        blocks = []
+        ind = get_skill(routing.get("industry_id")) if routing.get("industry_id") else get_general()
+        if ind is not None:
+            blocks.append(skill_block(ind))
+        for mid in routing.get("method_ids") or []:
+            m = get_skill(mid)
+            if m is not None:
+                blocks.append(skill_block(m))
+        if blocks:
+            system_prompt += "\n\n" + "\n".join(blocks)
+            src = routing.get("industry_source") or "auto"
+            system_prompt += f"\n【本轮路由】行业视角：{routing.get('industry_name') or '通用分析'}" \
+                              f"（来源 {src}）；方法辅助包：" \
+                              f"{'、'.join(routing.get('method_names') or []) or '无'}。" \
+                              f"严格按上述技能步骤与输出格式作答；未声明工具本轮不可用。"
 
     async def agent_node(state: AgentState):
         msgs = state["messages"]
@@ -223,16 +246,21 @@ def build_graph(base_url: str, api_key: str, model: str, allow: list[str] | None
 
 
 def get_graph(base_url: str, api_key: str, model: str, allow: list[str] | None = None,
-              skill: str | None = None):
+              routing: dict | None = None):
     # key 只取哈希指纹，避免把长度/后缀泄漏进缓存键与日志
     fp = hashlib.sha256(api_key.encode()).hexdigest()[:8]
     # 工具白名单必须进缓存键：否则勾掉某个工具后仍命中旧图，开关看起来没生效
     allow_key = ",".join(sorted(allow)) if allow else "*"
-    # 技能包同样进缓存键：不同技能装配的工具与提示词不同
-    skill_key = skill or "-"
-    key = f"{base_url}|{model}|{fp}|{allow_key}|{skill_key}"
+    # 技能路由（行业包 + 方法包 + 两层工具并集）同进缓存键
+    route_key = "|".join([
+        str((routing or {}).get("industry_id") or "-"),
+        ",".join((routing or {}).get("method_ids") or []),
+        ",".join((routing or {}).get("delegate_tools") or []),
+        ",".join((routing or {}).get("sql_tools") or []),
+    ]) if routing is not None else "-"
+    key = f"{base_url}|{model}|{fp}|{allow_key}|{route_key}"
     if key not in _graph_cache:
-        _graph_cache[key] = build_graph(base_url, api_key, model, allow, skill)
+        _graph_cache[key] = build_graph(base_url, api_key, model, allow, routing)
     return _graph_cache[key]
 
 

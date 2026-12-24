@@ -3,6 +3,7 @@ import Icon from "../components/Icon";
 import { LogoMark } from "../components/Logo";
 import AssistantMessage from "../components/AssistantMessage";
 import ErrorBoundary from "../components/ErrorBoundary";
+import SkillPicker, { LS_SKILL_LOCK } from "../components/SkillPicker";
 import type { useChat } from "../hooks/useChat";
 
 const LS_PROFILES = "xihuang_llm_profiles_v1";
@@ -248,6 +249,33 @@ export default function ChatPage({
   const stoppingRef = useRef(false);
   const startAtRef = useRef(0);
   const mimeRef = useRef("");
+  const [lockedSkill, setLockedSkill] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem(LS_SKILL_LOCK) || null;
+    } catch {
+      return null;
+    }
+  });
+
+  // 设置→技能包页的「设为默认锁定」通过自定义事件通知聊天页（跨子页不刷新也能联动）
+  useEffect(() => {
+    const onLock = (e: Event) => {
+      const v = (e as CustomEvent).detail as string | null;
+      setLockedSkill(v || null);
+    };
+    window.addEventListener("skill-lock-changed", onLock);
+    return () => window.removeEventListener("skill-lock-changed", onLock);
+  }, []);
+
+  const changeLockedSkill = (id: string | null) => {
+    setLockedSkill(id);
+    try {
+      if (id) localStorage.setItem(LS_SKILL_LOCK, id);
+      else localStorage.removeItem(LS_SKILL_LOCK);
+    } catch {
+      /* 隐私模式 */
+    }
+  };
 
   const activeProfile = profiles.find((p) => p.active) || null;
 
@@ -674,6 +702,7 @@ export default function ChatPage({
             />
             <div className="composer-tools">
               <div className="ct-left">
+                <SkillPicker value={lockedSkill} onChange={changeLockedSkill} />
                 <button
                   className="btn-tool"
                   title="上传文件：CSV/Excel 入库可查，Word/PDF 入知识库"

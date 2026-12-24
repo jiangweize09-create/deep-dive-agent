@@ -1,25 +1,22 @@
 ---
 name: anomaly-attribution
-description: 经营异常归因：GMV / 转化率下滑、退款率升高、大促复盘、新用户转化异常的排查 SOP
-triggers: [GMV 跌, GMV 下滑, GMV 下降, 转化率下滑, 退款率升高, 退款异常, 大促复盘, 新用户转化, 异常归因, 掉了]
-tools: [delegate_sql, delegate_viz, rag_retrieve, generate_dashboard]
+label: 异常归因
+kind: method
+description: 经营异常归因：GMV/转化下滑、退款率升高、大促复盘与新客转化异常的排查步骤
+example_question: GMV 跌了，帮我看看是哪个渠道的问题
+
+triggers: [GMV 跌, GMV 下滑, GMV 下降, 为什么跌, 为什么下滑, 异常, 归因, 退款率升高, 退款异常, 转化率下滑, 大促复盘, 大促]
+weak_triggers: [跌了, 掉了, 下降了, 涨了, 波动, 复盘, 新用户转化, 为什么, 排查]
+delegate_tools: [delegate_sql, rag_retrieve]
+sql_tools: [search_schema, search_metrics, resolve_date_range, validate_sql, run_sql, generate_chart, persist_result, data_coverage]
 references: [sop-gmv-drop.md, sop-refund-anomaly.md, sop-campaign-review.md, sop-new-user.md]
+requires_connection: []
+requires_runtime: []
 ---
 
 # 异常归因
 
-## 何时用
-用户报告某个指标变差/异常，要求排查原因；或要复盘一次大促。
-
-## 步骤
-1. 先 `rag_retrieve` 命中对应 SOP（GMV 下跌 → `sop-gmv-drop.md`，退款 → `sop-refund-anomaly.md`，
-   大促 → `sop-campaign-review.md`，新客 → `sop-new-user.md`），**按 SOP 列出的拆解维度执行**。
-2. 每个维度一次 `delegate_sql`：对比维度值、变化幅度、贡献占比（先定位量级，再下钻）。
-3. 单轮委派上限 3 次：先时间维度定位拐点，再维度拆分（渠道/品类/地区），最后选最大贡献项下钻。
-4. 结论必须区分：**事实（数据）→ 归因假设 → 验证方式**，不确定的归因明确说"待验证"。
-
-## 输出格式
-- 结论一句话 → 证据表（维度｜本期｜上期｜变化）→ 归因与待验证项 → 建议。
-
-## 自查
-- 是否遵守 SOP 的步骤顺序；是否引用了 SOP 来源；是否把假设写成了事实。
+先 rag_retrieve 命中对应 SOP（GMV 下跌 / 退款 / 大促 / 新客），严格按 SOP 的拆解维度执行。
+每个维度一次 delegate_sql：先定位时间拐点，再按渠道/品类/地区拆贡献，最后对最大贡献项下钻。
+结论必须区分：事实（数据）→ 归因假设 → 验证方式；未验证的归因明确标注「待验证」。
+输出：结论一句话 → 证据表（维度｜本期｜上期｜变化）→ 归因与待验证项 → 建议。

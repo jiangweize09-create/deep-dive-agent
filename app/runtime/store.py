@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   max_steps INTEGER,
   timeout_s INTEGER,
   error TEXT,
+  route TEXT,                    -- 路由快照 JSON：industry_id/source/method_ids/工具并集（恢复复用）
   created_at REAL NOT NULL,
   updated_at REAL NOT NULL
 );
@@ -40,6 +41,14 @@ def _conn() -> sqlite3.Connection:
     c = sqlite3.connect(str(DB_PATH), timeout=10)
     c.row_factory = sqlite3.Row
     c.executescript(_SCHEMA)
+    # 旧库迁移：v2 新增 route 列（已存在则跳过）
+    cols = {r[1] for r in c.execute("PRAGMA table_info(tasks)").fetchall()}
+    if "route" not in cols:
+        try:
+            c.execute("ALTER TABLE tasks ADD COLUMN route TEXT")
+            c.commit()
+        except sqlite3.Error:
+            pass
     return c
 
 
@@ -54,7 +63,8 @@ def new_id(prefix: str = "t") -> str:
 
 def create_task(*, goal: str, session_id: str, thread_id: str, skill: str | None = None,
                 max_steps: int | None = None, timeout_s: int | None = None,
-                task_id: str | None = None, status: str = "running") -> dict:
+                task_id: str | None = None, status: str = "running",
+                route: str | None = None) -> dict:
     tid = task_id or new_id()
     now = time.time()
     goal = (goal or "").strip()[:500] or "（未填写目标）"
@@ -63,8 +73,9 @@ def create_task(*, goal: str, session_id: str, thread_id: str, skill: str | None
         try:
             c.execute(
                 "INSERT INTO tasks(id, session_id, thread_id, goal, skill, status, "
-                "max_steps, timeout_s, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                (tid, session_id, thread_id, goal, skill, status, max_steps, timeout_s, now, now))
+                "max_steps, timeout_s, route, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                (tid, session_id, thread_id, goal, skill, status, max_steps, timeout_s,
+                 route, now, now))
             c.commit()
         finally:
             c.close()
@@ -72,7 +83,7 @@ def create_task(*, goal: str, session_id: str, thread_id: str, skill: str | None
 
 
 def update_task(task_id: str, **fields) -> None:
-    allowed = {"status", "skill", "error", "goal", "max_steps", "timeout_s", "thread_id"}
+    allowed = {"status", "skill", "error", "goal", "max_steps", "timeout_s", "thread_id", "route"}
     sets = {k: v for k, v in fields.items() if k in allowed}
     if not sets:
         return

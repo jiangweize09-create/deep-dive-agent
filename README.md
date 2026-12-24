@@ -62,9 +62,10 @@ GLM / Moonshot / OpenAI），或 `.env` 配 `XIHUANG_LLM_*`。API Key 存于浏�
   拦截范围以 `tests/smoke.py` 的护栏用例为准，不宣称能穷尽所有绕过写法
 - **确定性洞察**：趋势 / 环比 / z-score 异常 / 集中度全部代码计算，日期解析、维度值采样同理
   ——模型只组织语言，从头到尾不产生一个数字
-- **Agent Skills 技能包**：`skills/<name>/SKILL.md` 目录即技能（5 个技能、11 篇参考资料），
-  frontmatter 声明触发词与允许工具；命中后按技能步骤执行、只装配声明白名单内的业务工具，
-  `references/` 即 RAG 语料（渐进披露：描述进上下文，正文命中才加载）
+- **Agent Skills 技能包（三层）**：6 个行业主包（前端可锁定，含 general 通用兜底）+ 19 个方法辅助包
+  （按问题意图自动叠加 0–2 个，互斥组/权重确定性路由）+ `skills/<id>/SKILL.md` 与 `references/`（11 篇 SOP 即 RAG 语料）。
+  frontmatter 分层声明 `delegate_tools`（主 Agent）与 `sql_tools`（SQL 子 Agent）并集装配，未知/错层工具直接
+  `load_failed` 暴露；`requires_runtime/requires_connection` 未满足的技能置灰不对外承诺可执行
 - **评测可复现**：46 条 Golden Set（判定规则确定性，不依赖 LLM Judge；未配模型时只跑
   retrieval 类子集，其余需配置模型手动跑，报告落 `docs/eval-reports/`）+ 冒烟自测（CI 全跑）
 - **双 HITL 缰绳**：口径澄清 + 执行计划审批（全部 interrupt/resume，服务端判定不靠 prompt）
@@ -111,7 +112,7 @@ GLM / Moonshot / OpenAI），或 `.env` 配 `XIHUANG_LLM_*`。API Key 存于浏�
 - [x] **data_coverage 按需工具**（各表覆盖时间范围，0 行时按需调用替代复查三连）
 - [x] **看板增强**（自定义起止日期 · 数据源删除 · 报告删除 · 图例修复）
 - [x] **设置中心**（记忆/工具/LLM 三合一收进齿轮 · 主侧栏只留工作台 · 会话历史扩容）
-- [x] **Agent Skills 技能包**（`skills/` 目录：ecommerce-metrics / anomaly-attribution / ab-test-review / strategy-frameworks / competitor-research，11 篇 references 入同一 RAG 索引，技能自带 evals.yaml）
+- [x] **Agent Skills v2 技能包**（6 行业：ecommerce/restaurant/retail-store/education-training/fitness-membership/saas + general 通用 + 19 方法：anomaly-attribution / ab-test-analysis / rfm-analysis / swot-analysis / bcg-matrix / porter-five-forces 等；`/api/skills` 按 kind 分组返回 status；前端聊天页技能选择器 + 设置→技能包锁定）
 - [x] **Docker 一键部署**（Dockerfile + compose · uvicorn 0.0.0.0 联机 · data/ 卷挂载）
 - [ ] 技能管理页（技能列表 / 启停 / 导入校验）
 - [ ] ARIMA 时序预测工具（statsmodels 内置确定性预测）
@@ -398,12 +399,12 @@ deep-dive-agent/  # 仓库名与本地目录同名
 │   ├── guardrails/        # sqlglot AST 护栏（PII/join键/口径/LIMIT/来源白名单）
 │   ├── demo/              # 演示模式脚本轨迹（6 场景，真实执行与检索）
 │   └── eval/              # Golden Set（46 条）+ 检索评测
-├── skills/                # Agent Skills 技能包（ecommerce-metrics / anomaly-attribution / ab-test-review / strategy-frameworks / competitor-research）
+├── skills/                # Agent Skills 技能包：6 行业主包 + general 兜底 + 19 方法辅助包（SKILL.md + references/ + evals.yaml）
 ├── web/                   # React 18 + TS 前端源码（Vite，outDir → frontend/dist）
 │   └── src/pages/         # Chat · Tasks(任务时间线) · Dashboard · Data · ArtifactsPage · Settings（个性化/工具/技能包/LLM/使用统计）
 ├── frontend/              # dist/（React 构建产物，唯一入口）
 │   └── vendor/            # echarts.min.js（报告 HTML 内嵌用）
-├── tests/smoke.py         # 冒烟自测 38 项（纯本地可重复运行，CI 确定性回归门禁）
+├── tests/smoke.py         # 冒烟自测 39 项（纯本地可重复运行，CI 确定性回归门禁）
 ├── docs/                  # 演示脚本 · 产品截图 · 评测报告留档（eval-reports/）
 ├── .github/workflows/smoke.yml   # CI：后端冒烟 + 前端 typecheck/build
 ├── SECURITY.md            # 安全边界与部署须知（部署前必读）

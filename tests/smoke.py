@@ -1146,53 +1146,121 @@ def test_memory_prefs():
 
 
 def test_skills_registry():
-    """Agent Skills：目录即技能、关键词路由、frontmatter 校验、references 落地。"""
-    from app.skills import get_skill, list_skills, match_skill
+    """Agent Skills v2：目录即技能、kind 分组、frontmatter 校验失败暴露、依赖状态。"""
+    from app.skills import get_skill, grouped_skills, list_skills
 
-    names = {s["name"] for s in list_skills()}
-    assert {"ecommerce-metrics", "anomaly-attribution", "ab-test-review",
-            "strategy-frameworks", "competitor-research"} <= names, f"技能列表缺项：{names}"
+    groups = grouped_skills()
+    assert len(groups["industry"]) == 6, f"行业包应为 6 个：{[s['id'] for s in groups['industry']]}"
+    assert len(groups["method"]) == 19, f"方法包应为 19 个（18 + competitor-research）：{len(groups['method'])}"
+    assert len(groups["general"]) == 1 and groups["general"][0]["id"] == "general"
+    ids = {s["id"] for s in list_skills()}
+    assert "ecommerce-metrics" not in ids and "ab-test-review" not in ids \
+        and "strategy-frameworks" not in ids, f"旧技能包未下线：{ids & {'ecommerce-metrics','ab-test-review','strategy-frameworks'}}"
 
-    # 确定性关键词路由（不额外调模型）
-    assert match_skill("GMV 跌了怎么分析") == "anomaly-attribution"
-    assert match_skill("用 SWOT 分析一下业务") == "strategy-frameworks"
-    assert match_skill("A/B 测试结果不显著") == "ab-test-review"
-    assert match_skill("什么是同比") is None, "通用概念不应命中技能"
+    # 依赖状态：运行时/连接未接入 → 前端置灰，不对外承诺可执行
+    assert get_skill("regression-analysis")["status"] == "needs_runtime"
+    assert get_skill("time-series-forecast")["status"] == "needs_runtime"
+    assert get_skill("competitor-research")["status"] == "needs_connection"
+    assert get_skill("restaurant-operations")["status"] == "available"
 
-    sk = get_skill("ecommerce-metrics")
-    assert sk and "delegate_sql" in sk["tools"], f"技能应声明允许工具：{sk}"
-    assert set(sk["references"]) >= {"metrics-handbook.md", "rfm-analysis.md"}
+    # 分层工具字段完整：SQL 工具不写进 delegate_tools（旧包会混层）
+    sk = get_skill("restaurant-operations")
+    assert "delegate_sql" in sk["delegate_tools"] and "generate_dashboard" in sk["delegate_tools"]
+    assert "ab_test" not in sk["sql_tools"] and "run_sql" in sk["sql_tools"]
+    ec = get_skill("ecommerce-operations")
+    assert set(ec["references"]) >= {"metrics-handbook.md", "sop-channel-analysis.md"}
 
-    # 合法格式解析 + 非法格式被拒（不静默带病加载）
+    # frontmatter 校验失败必须产出 load_failed + load_error（不静默丢弃）
     import tempfile
     from pathlib import Path
 
-    from app.skills.loader import load_skill
+    from app.skills.loader import load_all, load_skill
 
     with tempfile.TemporaryDirectory() as d:
-        p = Path(d) / "demo-skill"
-        (p / "references").mkdir(parents=True)
-        (p / "SKILL.md").write_text("---\nname: demo-skill\ndescription: 演示用\ntools: [delegate_sql, not_a_tool]\n---\n正文",
-                                    encoding="utf-8")
-        (p / "references" / "a.md").write_text("# A\n内容", encoding="utf-8")
-        ok = load_skill(p)
-        assert ok and ok["tools"] == ["delegate_sql"], f"非法工具应被过滤：{ok}"
-        bad = Path(d) / "bad-skill"
+        root = Path(d)
+        good = root / "demo-good"
+        good.mkdir()
+        (good / "SKILL.md").write_text(
+            "---\nname: demo-good\nkind: industry\ndescription: 演示\ndelegate_tools: [delegate_sql]\n"
+            "sql_tools: [run_sql]\n---\n正文", encoding="utf-8")
+        bad = root / "demo-bad"
         bad.mkdir()
-        (bad / "SKILL.md").write_text("---\nname: wrong-name\n---\n正文", encoding="utf-8")
-        assert load_skill(bad) is None, "缺 description / 名字不一致应拒绝加载"
-    print("[OK] 技能包：目录发现/关键词路由/工具白名单过滤/非法格式拒载")
+        (bad / "SKILL.md").write_text(
+            "---\nname: demo-bad\nkind: industry\ndescription: 坏包\n"
+            "delegate_tools: [search_schema]\nsql_tools: [run_sql]\n---\n正文", encoding="utf-8")
+        skills, errors = load_all(root)
+        assert "demo-good" in skills and skills["demo-good"]["status"] == "available"
+        assert len(errors) == 1 and errors[0]["id"] == "demo-bad"
+        assert errors[0]["status"] == "load_failed" and "delegate_tools" in errors[0]["load_error"]
+        wrong = root / "demo-kind"
+        wrong.mkdir()
+        (wrong / "SKILL.md").write_text("---\nname: demo-kind\nkind: weird\ndescription: x\n---\n",
+                                        encoding="utf-8")
+        sk_bad, err_bad = load_skill(wrong)
+        assert sk_bad is None and err_bad and err_bad["status"] == "load_failed"
+    print("[OK] 技能包 v2：6 行业 + 1 通用 + 19 方法，分层工具校验/坏包 load_failed 暴露/依赖状态")
 
 
 def test_skills_tool_boundary():
-    """技能白名单生效：技能只拿到自己声明的业务工具 + 控制面工具。"""
+    """工具分层边界：主 Agent 只拿 delegate_tools；SQL 子 Agent 白名单按 sql_tools 取并集。"""
     from app.agent.graph import build_graph
+    from app.skills.router import route_skills
 
-    g = build_graph("http://127.0.0.1:1", "sk-test", "dummy", None, "competitor-research")
+    r = route_skills("GMV 跌了怎么分析")
+    g = build_graph("http://127.0.0.1:1", "sk-test", "dummy", None, r)
     node = g.nodes["tools"].bound
     names = set(getattr(node, "tools_by_name", {}).keys())
-    assert names == {"propose_plan", "save_memory", "rag_retrieve"}, f"技能越权工具未被过滤：{names}"
-    print("[OK] 技能工具边界：未声明的业务工具没有装进主 Agent")
+    assert names == {"propose_plan", "save_memory", "delegate_sql", "delegate_viz",
+                     "rag_retrieve", "generate_dashboard"}, f"主 Agent 工具装配异常：{names}"
+
+    # SQL 层：默认行业包不含 ab_test；A/B 方法叠加后才加入
+    assert "ab_test" not in r["sql_tools"] and "run_sql" in r["sql_tools"]
+    r_ab = route_skills("A/B 测试结果不显著，帮我解读")
+    assert "ab-test-analysis" in r_ab["method_ids"] and "ab_test" in r_ab["sql_tools"]
+    # 方法包与行业包工具取并集，不丢行业包的委派工具
+    assert "delegate_viz" in r_ab["delegate_tools"] and "delegate_sql" in r_ab["delegate_tools"]
+    print("[OK] 技能工具边界：主 Agent delegate_tools 分层装配 + SQL 层并集（ab_test 仅 A/B 方法解锁）")
+
+
+def test_skill_router_overlay():
+    """路由 v2：行业锁定/自动/默认 general、方法包叠加 0–2 与互斥组、无隐式全量回退。"""
+    from app.skills.router import route_skills
+
+    # 自动命中行业 + 方法叠加
+    r = route_skills("GMV 跌了怎么分析")
+    assert r["industry_id"] == "ecommerce-operations" and r["industry_source"] == "auto"
+    assert "anomaly-attribution" in r["method_ids"] and len(r["method_ids"]) <= 2
+
+    # 无关问题 → general 兜底（不是电商默认，也不退回隐式全量）
+    r0 = route_skills("今天天气怎么样")
+    assert r0["industry_id"] == "general" and r0["industry_source"] == "default"
+    assert r0["method_ids"] == []
+    assert set(r0["delegate_tools"]) >= {"delegate_sql", "delegate_viz", "rag_retrieve", "generate_dashboard"}
+
+    # SWOT 点名优先，互斥组不叠加 bcg / porter
+    r_sw = route_skills("用 SWOT 分析一下业务")
+    assert "swot-analysis" in r_sw["method_ids"]
+    assert "bcg-matrix" not in r_sw["method_ids"] and "porter-five-forces" not in r_sw["method_ids"]
+
+    # 方法包叠加上限 2
+    r_multi = route_skills("做个漏斗分析，看看同期群留存，顺便看 RFM 分层和集中度")
+    assert len(r_multi["method_ids"]) <= 2 and len(set(r_multi["method_ids"])) == len(r_multi["method_ids"])
+
+    # 确定性：同一问题两次路由结果一致
+    assert route_skills("用 SWOT 分析一下业务")["method_ids"] == r_sw["method_ids"]
+
+    # 锁定行业包校验：不存在 / 非行业包 → ValueError；needs_* 方法不参与自动匹配
+    for bad in ("no-such-pack", "anomaly-attribution"):
+        try:
+            route_skills("随便问问", bad)
+            raise AssertionError(f"应拒绝锁定 {bad}")
+        except ValueError:
+            pass
+    r_lock = route_skills("今天天气怎么样", "restaurant-operations")
+    assert r_lock["industry_id"] == "restaurant-operations" and r_lock["industry_source"] == "locked"
+    r_auto = route_skills("竞品分析怎么做", None)
+    assert "competitor-research" not in r_auto["method_ids"], "needs_connection 方法不应被自动叠加"
+    print("[OK] 技能路由 v2：锁定/自动/general 兜底 + 方法叠加上限与互斥 + 锁定校验")
 
 
 def test_trace_and_task_store():
@@ -1296,5 +1364,6 @@ if __name__ == "__main__":
     test_asr_config()
     test_skills_registry()
     test_skills_tool_boundary()
+    test_skill_router_overlay()
     test_trace_and_task_store()
     print("\n全部冒烟测试通过 ✔")

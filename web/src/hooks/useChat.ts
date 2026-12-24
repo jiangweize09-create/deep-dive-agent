@@ -4,6 +4,16 @@ import type { Msg, Session, Usage } from "../types";
 
 const LS_SESSIONS = "xihuang_sessions_v1";
 const LS_TOOLS = "xihuang_tools_v2";
+const LS_SKILL_LOCK = "xihuang_skill_lock_v2";
+
+/** 锁定的行业主包 id（技能选择器写入）；null = 自动选择 */
+function loadLockedSkill(): string | null {
+  try {
+    return localStorage.getItem(LS_SKILL_LOCK) || null;
+  } catch {
+    return null;
+  }
+}
 
 function loadSessions(): Session[] {
   try {
@@ -137,8 +147,8 @@ export function useChat() {
               return { ...m, artifacts: [...list, art] };
             });
           } else if (ev.type === "task") {
-            // 本轮关联的任务 id（任务页/断线重连用），不进事件列表
-            patch(sid, index, (m) => ({ ...m, taskId: ev.task_id }));
+            // 本轮关联的任务 id + 技能路由摘要（任务页/断线重连/消息标签用），不进事件列表
+            patch(sid, index, (m) => ({ ...m, taskId: ev.task_id, skillMeta: ev.skill || undefined }));
           } else if (ev.type === "thinking") {
             // 播报文字此前已按 delta 流出过：转正为思考行时清流式区，避免同一句显示两遍
             patch(sid, index, (m) => ({ ...m, streaming: "", events: [...(m.events || []), ev] }));
@@ -217,6 +227,7 @@ export function useChat() {
           message: t,
           session_id: sid,
           tool_allowlist: loadSkills(),
+          skill_id: loadLockedSkill() || undefined,
           ...(context ? { context } : {}),
           ...llmBody(),
         },
@@ -243,7 +254,7 @@ export function useChat() {
           answer.action === "cancel" ? "已取消" : answer.text ? `已按你的意见调整` : "已批准";
         patch(s.id, idx, (m) => ({ ...m, planAnswered: label }));
         await stream(
-          { message: "", session_id: s.id, plan_answer: answer, tool_allowlist: loadSkills(), ...llmBody() },
+          { message: "", session_id: s.id, plan_answer: answer, tool_allowlist: loadSkills(), skill_id: loadLockedSkill() || undefined, ...llmBody() },
           s.id,
           idx
         );
@@ -252,7 +263,7 @@ export function useChat() {
 
       patch(s.id, idx, (m) => ({ ...m, clarifyAnswered: answer.label || answer.text || "" }));
       await stream(
-        { message: "", session_id: s.id, clarify_answer: answer, tool_allowlist: loadSkills(), ...llmBody() },
+        { message: "", session_id: s.id, clarify_answer: answer, tool_allowlist: loadSkills(), skill_id: loadLockedSkill() || undefined, ...llmBody() },
         s.id,
         idx
       );
@@ -299,7 +310,7 @@ export function useChat() {
       setSessions(next);
       const idx = next.find((s) => s.id === existing.id)!.messages.length - 1;
       await stream(
-        { message: q, session_id: existing.id, regenerate: true, tool_allowlist: loadSkills(), ...llmBody() },
+        { message: q, session_id: existing.id, regenerate: true, tool_allowlist: loadSkills(), skill_id: loadLockedSkill() || undefined, ...llmBody() },
         existing.id,
         idx
       );

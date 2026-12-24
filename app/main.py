@@ -112,8 +112,10 @@ class ChatRequest(BaseModel):
     # 旧字段名 skills 仍兼容接收，老前端/老缓存不炸。
     tool_allowlist: list[str] | None = Field(
         default=None, validation_alias=AliasChoices("tool_allowlist", "skills"))
-    # 显式锁定技能包（前端技能页选择）；None = 由消息关键词自动匹配
-    skill: str | None = None
+    # 显式锁定的行业主包 id（前端技能选择器选择）；None = 自动匹配行业包（无命中落 general）
+    # 旧字段名 skill 仍兼容接收（AliasChoices），新代码统一用 skill_id。
+    skill_id: str | None = Field(
+        default=None, validation_alias=AliasChoices("skill_id", "skill"))
     # 关联任务 id：由 /api/tasks 创建后传入；/api/chat 直接调用时自动生成
     task_id: str | None = None
     # 任务预算（v2 只保留两个简单上限）：最大步数 / 总时长秒
@@ -152,10 +154,21 @@ async def health():
 
 @app.get("/api/skills")
 async def skills_list():
-    """Agent Skills 技能包列表：名称/描述/触发词/允许工具/参考资料/评测用例数。"""
-    from .skills.registry import list_skills
+    """技能包列表：按 kind 分组（industry / general / method）+ load_failed 记录单列。
 
-    return {"ok": True, "skills": list_skills()}
+    每项含 id/kind/name/description/example_question/tools(中文标签)/
+    delegate_tools/sql_tools/requires/status/load_error；改目录即生效。
+    """
+    from .skills.registry import grouped_skills
+
+    g = grouped_skills()
+    return {
+        "ok": True,
+        "groups": g,
+        "skills": g["industry"] + g["general"] + g["method"] + g["errors"],
+        "counts": {"industry": len(g["industry"]), "general": len(g["general"]),
+                   "method": len(g["method"]), "load_failed": len(g["errors"])},
+    }
 
 
 @app.get("/")
@@ -272,11 +285,11 @@ def _unsubscribe(task_id: str, q) -> None:
 
 
 def _event_stream(req: "ChatRequest", base_url: str, api_key: str, model: str,
-                  started: float, skill: dict | None):
+                  started: float, route: dict | None):
     """事件源：配了 live 走图，否则走演示模式。返回异步生成器。"""
     async def gen():
         if api_key and base_url and model:
-            async for ev in _run_live(req, base_url, api_key, model, started, skill):
+            async for ev in _run_live(req, base_url, api_key, model, started, route):
                 yield ev
         else:
             async for ev in run_demo(req.message):
@@ -288,7 +301,7 @@ def _event_stream(req: "ChatRequest", base_url: str, api_key: str, model: str,
 
 
 async def _drive_task(task_id: str, req: "ChatRequest", base_url: str, api_key: str,
-                      model: str, skill: dict | None, emit=None) -> None:
+                      model: str, route: dict | None, emit=None) -> None:
     """统一驱动一次任务：产事件 → 落库 trace → 广播订阅者 → 更新任务状态 → 可选推 SSE。
 
     预算只保留两个简单上限（v2）：最大步数 max_steps、总时长 timeout_s；超限标 failed 并给原因。
@@ -348,9 +361,8 @@ async def _drive_task(task_id: str, req: "ChatRequest", base_url: str, api_key: 
 
     try:
         if emit is not None:
-            await emit({"type": "task", "task_id": task_id,
-                        "skill": (skill or {}).get("name")})
-        agen = _event_stream(req, base_url, api_key, model, started, skill)
+            await emit({"type": "task", "task_id": task_id, "skill": _public_route(route)})
+        agen = _event_stream(req, base_url, api_key, model, started, route)
         try:
             while True:
                 if deadline is not None:
@@ -394,37 +406,79 @@ async def _drive_task(task_id: str, req: "ChatRequest", base_url: str, api_key: 
         _close_subscribers(task_id)
 
 
-async def _run_bg(task_id: str, req: "ChatRequest", skill_name: str | None) -> None:
+async def _run_bg(task_id: str, req: "ChatRequest", route: dict | None) -> None:
     """后台执行任务（POST /api/tasks 与 resume 共用）。"""
-    from .runtime import store
-    from .skills.registry import get_skill
-
     try:
-        skill = get_skill(skill_name)
         base_url = (req.base_url or settings.env_base_url or "").strip()
         api_key = (req.api_key or settings.env_api_key or "").strip()
         model = (req.model or settings.env_model or "").strip()
-        await _drive_task(task_id, req, base_url, api_key, model, skill, None)
+        await _drive_task(task_id, req, base_url, api_key, model, route, None)
     finally:
         _running.pop(task_id, None)
         _close_subscribers(task_id)
 
 
+def _public_route(route: dict | None) -> dict | None:
+    """SSE / trace 用的路由摘要（给前端标签用）。"""
+    if not route:
+        return None
+    return {
+        "industry_id": route.get("industry_id"),
+        "industry_name": route.get("industry_name"),
+        "industry_source": route.get("industry_source"),
+        "method_ids": list(route.get("method_ids") or []),
+        "method_names": list(route.get("method_names") or []),
+        "method_reasons": route.get("method_reasons") or {},
+    }
+
+
+def _route_for(text: str, pinned: str | None) -> dict:
+    """解析路由；锁定非法时抛 ValueError（调用方转 400）。"""
+    from .skills.router import route_skills
+
+    return route_skills(text or "", pinned)
+
+
+def _route_for_task(task: dict) -> dict:
+    """恢复任务时按存档 route 快照重建（老库无快照则按行业 id 重建）。"""
+    from .skills.router import route_from_pack
+
+    raw = task.get("route")
+    if raw:
+        try:
+            import json as _json
+
+            r = _json.loads(raw)
+            route = route_from_pack(r.get("industry_id") or task.get("skill"),
+                                    r.get("method_ids") or [])
+            route["industry_source"] = "restored"
+            return route
+        except Exception:
+            pass
+    return route_from_pack(task.get("skill"))
+
+
 @app.post("/api/chat")
 async def chat(req: ChatRequest):
-    """流式问答（保留兼容）：内部同样建任务、事件落库，SSE 附带 task_id/skill。"""
+    """流式问答（保留兼容）：内部同样建任务、事件落库，SSE 首条带 task_id 与技能路由摘要。"""
     from .runtime import store
+    import json as _json
+
+    try:
+        route = _route_for(req.message or "", req.skill_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
     async def gen():
         task_id = req.task_id or store.new_id("req")
-        skill = _resolve_skill(req)
         if store.get_task(task_id) is None:
             store.create_task(
                 task_id=task_id,
                 goal=(req.message or "（继续/作答）")[:200],
                 session_id=req.session_id or "adhoc",
                 thread_id=req.session_id or "adhoc",   # 聊天流沿用会话线程，保持多轮记忆
-                skill=(skill or {}).get("name"),
+                skill=route.get("industry_id"),
+                route=_json.dumps(_public_route(route), ensure_ascii=False),
                 max_steps=req.max_steps, timeout_s=req.timeout_s)
         base_url = (req.base_url or settings.env_base_url or "").strip()
         api_key = (req.api_key or settings.env_api_key or "").strip()
@@ -436,7 +490,7 @@ async def chat(req: ChatRequest):
 
         async def runner():
             try:
-                await _drive_task(task_id, req, base_url, api_key, model, skill, emit)
+                await _drive_task(task_id, req, base_url, api_key, model, route, emit)
             finally:
                 q.put_nowait(None)
 
@@ -461,7 +515,8 @@ async def chat(req: ChatRequest):
 class TaskCreateRequest(BaseModel):
     goal: str = ""
     session_id: str | None = None
-    skill: str | None = None
+    skill_id: str | None = Field(
+        default=None, validation_alias=AliasChoices("skill_id", "skill"))
     max_steps: int | None = None
     timeout_s: int | None = None
 
@@ -475,22 +530,30 @@ class TaskResumeRequest(BaseModel):
 @app.post("/api/tasks")
 async def tasks_create(req: TaskCreateRequest):
     """建任务并后台执行：一任务一独立 thread（不与聊天会话线程共用）。"""
+    import json as _json
+
     from .runtime import store
-    from .skills.router import select_skill
+    from .skills.router import route_skills
 
     goal = (req.goal or "").strip()
     if not goal:
         raise HTTPException(status_code=400, detail="goal 不能为空")
-    skill = select_skill(goal, req.skill)
+    try:
+        route = route_skills(goal, req.skill_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     tid = store.new_id("t")
     session_id = req.session_id or tid
     store.create_task(
         task_id=tid, goal=goal, session_id=session_id, thread_id=tid,
-        skill=(skill or {}).get("name"), max_steps=req.max_steps, timeout_s=req.timeout_s)
+        skill=route.get("industry_id"),
+        route=_json.dumps(_public_route(route), ensure_ascii=False),
+        max_steps=req.max_steps, timeout_s=req.timeout_s)
     creq = ChatRequest(message=goal, session_id=session_id, task_id=tid,
-                       skill=req.skill, max_steps=req.max_steps, timeout_s=req.timeout_s)
-    _running[tid] = asyncio.create_task(_run_bg(tid, creq, (skill or {}).get("name")))
-    return {"ok": True, "task": store.get_task(tid)}
+                       skill_id=req.skill_id, max_steps=req.max_steps,
+                       timeout_s=req.timeout_s)
+    _running[tid] = asyncio.create_task(_run_bg(tid, creq, route))
+    return {"ok": True, "task": store.get_task(tid), "route": _public_route(route)}
 
 
 @app.get("/api/tasks")
@@ -590,11 +653,12 @@ async def task_resume(task_id: str, body: TaskResumeRequest | None = None):
         raise HTTPException(status_code=409, detail="任务正在运行")
     body = body or TaskResumeRequest()
     store.update_task(task_id, status="running", error=None)
+    route = _route_for_task(task)
     creq = ChatRequest(
         message=body.message or "", session_id=task["session_id"], task_id=task_id,
-        skill=task["skill"], plan_answer=body.plan_answer,
+        skill_id=route.get("industry_id"), plan_answer=body.plan_answer,
         clarify_answer=body.clarify_answer)
-    _running[task_id] = asyncio.create_task(_run_bg(task_id, creq, task["skill"]))
+    _running[task_id] = asyncio.create_task(_run_bg(task_id, creq, route))
     return {"ok": True, "task": store.get_task(task_id)}
 
 
@@ -751,14 +815,18 @@ async def asr(audio: UploadFile = File(...)):
 
 
 def _resolve_skill(req: "ChatRequest") -> dict | None:
-    """本轮用哪个技能包：显式锁定 > 关键词匹配 > 不启用。不新增模型调用。"""
-    from .skills.router import select_skill
+    """兼容旧调用：返回本轮行业包 dict（自动匹配/兜底按 v2 路由）。"""
+    from .skills.registry import get_skill
 
-    return select_skill(req.message or "", req.skill)
+    try:
+        route = _route_for(req.message or "", req.skill_id)
+    except ValueError:
+        return None
+    return get_skill(route.get("industry_id"))
 
 
 async def _run_live(req: ChatRequest, base_url: str, api_key: str, model: str,
-                    started: float, skill: dict | None = None):
+                    started: float, route: dict | None = None):
     from langgraph.errors import GraphRecursionError
     from langgraph.types import Command
 
@@ -767,8 +835,7 @@ async def _run_live(req: ChatRequest, base_url: str, api_key: str, model: str,
     from .agent.llm import chunk_reasoning
     from .agent.messages import _chunk_text
 
-    graph = get_graph(base_url, api_key, model, req.tool_allowlist,
-                      (skill or {}).get("name"))
+    graph = get_graph(base_url, api_key, model, req.tool_allowlist, route)
     config = {"configurable": {"thread_id": req.session_id}, "recursion_limit": 40}
     usage = {"steps": 0, "input_tokens": 0, "output_tokens": 0, "total_tokens": 0}
 
