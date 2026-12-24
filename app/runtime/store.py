@@ -64,7 +64,7 @@ def new_id(prefix: str = "t") -> str:
 def create_task(*, goal: str, session_id: str, thread_id: str, skill: str | None = None,
                 max_steps: int | None = None, timeout_s: int | None = None,
                 task_id: str | None = None, status: str = "running",
-                route: str | None = None) -> dict:
+                route: str | None = None, error: str | None = None) -> dict:
     tid = task_id or new_id()
     now = time.time()
     goal = (goal or "").strip()[:500] or "（未填写目标）"
@@ -73,9 +73,10 @@ def create_task(*, goal: str, session_id: str, thread_id: str, skill: str | None
         try:
             c.execute(
                 "INSERT INTO tasks(id, session_id, thread_id, goal, skill, status, "
-                "max_steps, timeout_s, route, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                "max_steps, timeout_s, error, route, created_at, updated_at) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                 (tid, session_id, thread_id, goal, skill, status, max_steps, timeout_s,
-                 route, now, now))
+                 error, route, now, now))
             c.commit()
         finally:
             c.close()

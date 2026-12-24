@@ -1297,6 +1297,10 @@ def test_skill_router_overlay():
     assert r["industry_id"] == "ecommerce-operations" and r["industry_source"] == "auto"
     assert "anomaly-attribution" in r["method_ids"] and len(r["method_ids"]) <= 2
 
+    # 纯查询口语「跌了多少」不误叠加异常归因方法包（仅"跌了怎么/为什么跌"类才叠加）
+    for q in ("销售额跌了多少", "上个月销售额下滑了多少"):
+        assert route_skills(q)["method_ids"] == [], f"{q} 不应误触发方法包：{route_skills(q)['method_ids']}"
+
     # 无关问题 → general 兜底（不是电商默认，也不退回隐式全量）
     r0 = route_skills("今天天气怎么样")
     assert r0["industry_id"] == "general" and r0["industry_source"] == "default"
@@ -1405,6 +1409,111 @@ def test_trace_and_task_store():
     print("[OK] 任务与 trace：落库/跳过 token 增量/按序回放/状态更新")
 
 
+def test_resume_guards():
+    """恢复语义：待审批任务空恢复 400（不自动批准）；failed 换新 thread 重跑原 goal。"""
+    from fastapi.testclient import TestClient
+    from app.config import settings
+    from app.main import app
+    from app.observability import trace
+    from app.runtime import store
+
+    old_trace, old_store = trace.DB_PATH, store.DB_PATH
+    tmp = settings.root / "data" / "tmp" / "resume_smoke.db"
+    try:
+        tmp.parent.mkdir(parents=True, exist_ok=True)
+        tmp.unlink(missing_ok=True)
+        trace.DB_PATH = tmp
+        store.DB_PATH = tmp
+        store.init_db()
+        waiting = store.create_task(goal="待审批任务", session_id="s_r", thread_id="t_wait",
+                                    status="waiting_approval", skill="general")
+        failed = store.create_task(goal="失败任务", session_id="s_r", thread_id="t_fail",
+                                   status="failed", error="boom", skill="general")
+        with TestClient(app) as c:
+            r = c.post(f"/api/tasks/{waiting['id']}/resume", json={})
+            assert r.status_code == 400 and "不能空恢复" in r.json().get("detail", ""), \
+                f"待审批空恢复应 400，实际 {r.status_code} {r.text[:120]}"
+            assert store.get_task(waiting["id"])["status"] == "waiting_approval", "空恢复不应改状态"
+
+            r2 = c.post(f"/api/tasks/{failed['id']}/resume", json={})
+            assert r2.status_code == 200, r2.text[:200]
+            t2 = store.get_task(failed["id"])
+            assert t2["thread_id"].startswith(failed["id"] + "_r"), \
+                f"failed 恢复应换新 thread：{t2['thread_id']}"
+            assert t2["status"] in ("running", "succeeded", "failed", "waiting_approval")
+            c.post(f"/api/tasks/{failed['id']}/cancel")
+    finally:
+        trace.DB_PATH, store.DB_PATH = old_trace, old_store
+        tmp.unlink(missing_ok=True)
+    print("[OK] 恢复语义：待审批空恢复 400 不自动批准；failed 换新 thread 重跑")
+
+
+def test_with_current_system():
+    """同会话切技能：agent_node 需用当前系统提示替换 checkpoint 里的旧技能提示。"""
+    from langchain_core.messages import HumanMessage, SystemMessage
+
+    from app.agent.graph import with_current_system
+
+    old = SystemMessage(content="可用技能包 v2\n【行业包：电商经营】旧步骤")
+    human = HumanMessage(content="问个问题")
+    new_prompt = "可用技能包 v2\n【行业包：餐饮经营】新步骤"
+    out = with_current_system([old, human], new_prompt)
+    assert out[0].content == new_prompt and out[1] is human, "旧技能系统提示应被替换为新路由提示"
+    assert with_current_system([old, human], old.content)[0].content == old.content
+    # 非技能系统提示（旧格式/自定义）保持不动
+    custom = SystemMessage(content="你自己写的系统提示")
+    assert with_current_system([custom, human], new_prompt)[0].content == "你自己写的系统提示"
+    # 没有系统提示则补在最前
+    out2 = with_current_system([human], new_prompt)
+    assert out2[0].content == new_prompt and len(out2) == 2
+    print("[OK] 同会话切技能：旧技能系统提示被当前路由提示替换")
+
+
+def test_task_credentials_not_stored():
+    """任务页凭证：创建/恢复可带 LLM 凭证在内存使用，但不落库、不回显、不进路由快照。"""
+    import time
+    from fastapi.testclient import TestClient
+    from app.config import settings
+    from app.main import app
+    from app.observability import trace
+    from app.runtime import store
+
+    secret = "sk-smoke-secret-do-not-store-xyz"
+    old_trace, old_store = trace.DB_PATH, store.DB_PATH
+    tmp = settings.root / "data" / "tmp" / "cred_smoke.db"
+    try:
+        tmp.parent.mkdir(parents=True, exist_ok=True)
+        tmp.unlink(missing_ok=True)
+        trace.DB_PATH = tmp
+        store.DB_PATH = tmp
+        store.init_db()
+        with TestClient(app) as c:
+            r = c.post("/api/tasks", json={
+                "goal": "凭证不落库测试", "timeout_s": 10,
+                "base_url": "http://127.0.0.1:9/v1", "api_key": secret, "model": "smoke-model"})
+            assert r.status_code == 200, r.text[:200]
+            assert secret not in r.text, "创建响应回显了 api_key"
+            task = r.json()["task"]
+            assert "api_key" not in task and "base_url" not in task, f"任务行不应存凭证字段：{task.keys()}"
+            tid = task["id"]
+            detail = c.get(f"/api/tasks/{tid}")
+            assert secret not in detail.text, "任务详情泄漏 api_key"
+            assert "api_key" not in (store.get_task(tid) or {}), "数据库行不应含 api_key"
+            time.sleep(0.3)
+            c.post(f"/api/tasks/{tid}/cancel")
+            # resume 请求体同样接受凭证字段但不落库
+            failed = store.create_task(goal="失败重试凭证测试", session_id="s_c", thread_id="t_cf",
+                                       status="failed", error="x", skill="general")
+            r2 = c.post(f"/api/tasks/{failed['id']}/resume", json={
+                "base_url": "http://127.0.0.1:9/v1", "api_key": secret, "model": "smoke-model"})
+            assert secret not in r2.text, "恢复响应泄漏 api_key"
+            c.post(f"/api/tasks/{failed['id']}/cancel")
+    finally:
+        trace.DB_PATH, store.DB_PATH = old_trace, old_store
+        tmp.unlink(missing_ok=True)
+    print("[OK] 任务凭证：仅在内存传给后台运行，不落库/不回显/不进快照")
+
+
 if __name__ == "__main__":
     # 冒烟可重复性：清掉上次运行残留的临时句柄库（adhoc 会话计数会累积到上限）
     from pathlib import Path
@@ -1478,4 +1587,7 @@ if __name__ == "__main__":
     test_skill_router_unavailable()
     test_skill_field_precedence()
     test_trace_and_task_store()
+    test_resume_guards()
+    test_with_current_system()
+    test_task_credentials_not_stored()
     print("\n全部冒烟测试通过 ✔")

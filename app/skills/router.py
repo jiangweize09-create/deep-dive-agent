@@ -185,6 +185,8 @@ def route_skills(message: str = "", pinned: str | None = None,
 def route_from_pack(skill_id: str | None, method_ids: list[str] | None = None,
                     message: str = "") -> dict:
     """按已存档的 industry_id + method_ids 重建路由（任务恢复用）。"""
+    from .registry import _data
+
     skills, _ = _data()
     ind = skills.get(skill_id) if skill_id else None
     methods = [skills[m] for m in (method_ids or []) if m in skills]

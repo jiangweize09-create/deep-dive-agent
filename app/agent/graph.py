@@ -206,9 +206,7 @@ def build_graph(base_url: str, api_key: str, model: str, allow: list[str] | None
             system_prompt += "\n\n" + note
 
     async def agent_node(state: AgentState):
-        msgs = state["messages"]
-        if not (msgs and getattr(msgs[0], "type", "") == "system"):
-            msgs = [SystemMessage(content=system_prompt)] + list(msgs)
+        msgs = with_current_system(state["messages"], system_prompt)
         # 附件上下文 + 用户偏好记忆：紧跟系统头注入（轻量指引，不占数据面上下文）
         note = (state.get("attachment_note") or "").strip()
         mem = (state.get("memory_note") or "").strip()
@@ -266,6 +264,23 @@ def build_graph(base_url: str, api_key: str, model: str, allow: list[str] | None
     g.add_conditional_edges("agent", route, {"tools": "tools", END: END})
     g.add_edge("tools", "agent")
     return g.compile(checkpointer=get_checkpointer())
+
+
+def with_current_system(msgs, system_prompt: str):
+    """把会话首条系统提示换成当前路由构建的版本。
+
+    同一会话里切换锁定技能后，checkpoint 里仍留着上一轮的系统提示（旧技能步骤/白名单说明）——
+    只比较「首条是不是 system」会沿用旧提示，工具已换、提示没换。首条是技能系统提示
+    （带「可用技能包」标记）就原地替换；非技能系统提示或没有系统提示则补/保留。
+    """
+    if msgs and getattr(msgs[0], "type", "") == "system":
+        content = getattr(msgs[0], "content", "")
+        if isinstance(content, str) and "可用技能包" in content:
+            if content == system_prompt:
+                return msgs
+            return [SystemMessage(content=system_prompt)] + list(msgs[1:])
+        return msgs
+    return [SystemMessage(content=system_prompt)] + list(msgs)
 
 
 def get_graph(base_url: str, api_key: str, model: str, allow: list[str] | None = None,

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { llmBody } from "../hooks/useChat";
 
 type Task = {
   id: string;
@@ -127,7 +128,7 @@ export default function TasksPage({ active }: { active: boolean }) {
       const r = await fetch("/api/tasks", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ goal: g, timeout_s: 300 }),
+        body: JSON.stringify({ goal: g, timeout_s: 300, ...llmBody() }),
       });
       const d = await r.json();
       if (d.task) {
@@ -150,7 +151,9 @@ export default function TasksPage({ active }: { active: boolean }) {
       const r = await fetch(`/api/tasks/${id}/${action}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({}),
+        // 仅 waiting_approval 的恢复需要带审批答案；这里先只发 LLM 凭证。
+        // 纯点"恢复"对等待审批的任务会被后端 400（不自动批准），需在聊天/审批入口明确作答。
+        body: JSON.stringify({ ...llmBody() }),
       });
       if (!r.ok) {
         const d = await r.json().catch(() => ({}));
@@ -260,10 +263,15 @@ export default function TasksPage({ active }: { active: boolean }) {
                       取消
                     </button>
                   ) : null}
-                  {current.status === "failed" || current.status === "waiting_approval" ? (
+                  {current.status === "failed" ? (
                     <button className="btn-back" onClick={() => void act(current.id, "resume")}>
-                      恢复
+                      重试
                     </button>
+                  ) : null}
+                  {current.status === "waiting_approval" ? (
+                    <span style={{ fontSize: 11, color: "var(--faint)", alignSelf: "center" }}>
+                      等待审批：请回到对话页作答（不会自动批准）
+                    </span>
                   ) : null}
                 </div>
 

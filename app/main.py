@@ -527,12 +527,19 @@ class TaskCreateRequest(BaseModel):
         default=None, validation_alias=AliasChoices("skill_id", "skill"))
     max_steps: int | None = None
     timeout_s: int | None = None
+    # LLM 凭证（可选，仅本次后台执行在内存中使用；不落库、不回显、不进 trace/route 快照）
+    base_url: str | None = None
+    model: str | None = None
+    api_key: str | None = None
 
 
 class TaskResumeRequest(BaseModel):
     message: str | None = None
     plan_answer: dict | None = None
     clarify_answer: dict | None = None
+    base_url: str | None = None
+    model: str | None = None
+    api_key: str | None = None
 
 
 @app.post("/api/tasks")
@@ -559,7 +566,8 @@ async def tasks_create(req: TaskCreateRequest):
         max_steps=req.max_steps, timeout_s=req.timeout_s)
     creq = ChatRequest(message=goal, session_id=session_id, task_id=tid,
                        skill_id=req.skill_id, max_steps=req.max_steps,
-                       timeout_s=req.timeout_s)
+                       timeout_s=req.timeout_s, base_url=req.base_url,
+                       model=req.model, api_key=req.api_key)
     _running[tid] = asyncio.create_task(_run_bg(tid, creq, route))
     return {"ok": True, "task": store.get_task(tid), "route": _public_route(route)}
 
@@ -647,7 +655,14 @@ async def task_cancel(task_id: str):
 
 @app.post("/api/tasks/{task_id}/resume")
 async def task_resume(task_id: str, body: TaskResumeRequest | None = None):
-    """恢复：failed / waiting_approval 可恢复；cancelled 不可恢复（409）。"""
+    """恢复任务。
+
+    - waiting_approval：同 thread 续跑，必须带明确审批/作答（plan_answer / clarify_answer / message），
+      缺答直接 400，**不自动批准**；
+    - failed：换新 thread 以原 goal（或 message 覆盖）重新执行一次——失败可能留下残缺 checkpoint/旧中断点，
+      在新 thread 重跑比在同 thread 上 resume 更干净；旧 thread 废弃不再复用；
+    - cancelled：409，不可恢复。
+    """
     from .runtime import store
 
     task = store.get_task(task_id)
@@ -660,12 +675,25 @@ async def task_resume(task_id: str, body: TaskResumeRequest | None = None):
     if task_id in _running and not _running[task_id].done():
         raise HTTPException(status_code=409, detail="任务正在运行")
     body = body or TaskResumeRequest()
+    retry_message = ""
+    if task["status"] == "waiting_approval":
+        if body.plan_answer is None and body.clarify_answer is None and not (body.message or "").strip():
+            raise HTTPException(
+                status_code=400,
+                detail="待审批任务恢复必须提供 plan_answer / clarify_answer 或 message，不能空恢复")
+    else:
+        # failed：新 thread 重跑
+        retry_message = (body.message or "").strip() or task["goal"]
+        new_thread = f"{task_id}_r{store.new_id('x').split('_')[-1][:6]}"
+        store.update_task(task_id, thread_id=new_thread)
+        task = store.get_task(task_id) or task
     store.update_task(task_id, status="running", error=None)
     route = _route_for_task(task)
     creq = ChatRequest(
-        message=body.message or "", session_id=task["session_id"], task_id=task_id,
+        message=retry_message, session_id=task["session_id"], task_id=task_id,
         skill_id=route.get("industry_id"), plan_answer=body.plan_answer,
-        clarify_answer=body.clarify_answer)
+        clarify_answer=body.clarify_answer,
+        base_url=body.base_url, model=body.model, api_key=body.api_key)
     _running[task_id] = asyncio.create_task(_run_bg(task_id, creq, route))
     return {"ok": True, "task": store.get_task(task_id)}
 
@@ -858,16 +886,28 @@ async def _run_live(req: ChatRequest, base_url: str, api_key: str, model: str,
     except Exception:
         pending = ()
     if "clarify" in pending:
+        # 口径确认待作答：必须有明确作答（clarify_answer 或打字说明），空恢复不自动越过
+        if req.clarify_answer is None and not (req.message or "").strip():
+            yield {"type": "error",
+                   "message": "口径确认待作答：请提供 clarify_answer 或文字说明，不能空恢复。"}
+            yield {"type": "done", "usage": usage, "ms": int((time.time() - started) * 1000)}
+            return
         answer = req.clarify_answer if req.clarify_answer is not None else {
             "value": None, "label": None, "text": (req.message or "").strip()}
         inputs = Command(resume=answer)
     elif "tools" in pending:
-        # tools 节点内只会因 propose_plan 的 interrupt 而停驻（普通工具执行不停）
+        # tools 节点内只会因 propose_plan 的 interrupt 而停驻（普通工具执行不停）。
+        # 审批必须显式给出：plan_answer 或用户文字修改意见；空恢复不再默认 approve（防「恢复」按钮静默自动批准计划）。
+        text = (req.message or "").strip()
         if req.plan_answer is not None:
             answer = req.plan_answer
+        elif text:
+            answer = {"action": "edit", "text": text}
         else:
-            text = (req.message or "").strip()
-            answer = {"action": "edit", "text": text} if text else {"action": "approve"}
+            yield {"type": "error",
+                   "message": "执行计划待审批：请提供 plan_answer（approve / edit / cancel）或文字修改意见，不能空恢复自动批准。"}
+            yield {"type": "done", "usage": usage, "ms": int((time.time() - started) * 1000)}
+            return
         inputs = Command(resume=answer)
     elif req.message:
         from .memory import note_for_prompt

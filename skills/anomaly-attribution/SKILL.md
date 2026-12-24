@@ -4,7 +4,7 @@ kind: method
 label: 异常归因
 description: 指标突变时按维度与因素拆解贡献，定位主要原因
 example_question: "GMV昨天突然跌了20%，帮我找原因"
-triggers: ["为什么跌", "为什么涨", "跌了", "下滑", "突然下跌", "异常归因", "找原因"]
+triggers: ["为什么跌", "为什么涨", "跌了怎么", "下滑怎么", "突然下跌", "异常归因", "找原因"]
 weak_triggers: ["指标异常", "下滑原因", "波动原因"]
 delegate_tools: ["delegate_sql", "delegate_viz"]
 sql_tools: ["search_schema", "search_metrics", "resolve_date_range", "profile_table", "validate_sql", "run_sql", "generate_chart", "persist_result", "data_coverage"]

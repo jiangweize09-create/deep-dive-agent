@@ -52,7 +52,7 @@ function activeLlm(): { base_url: string; model: string; api_key: string } | nul
   }
 }
 
-function llmBody() {
+export function llmBody() {
   const p = activeLlm();
   if (!p) return {};
   // 只传填了的字段：留空表示跟随后端 .env
