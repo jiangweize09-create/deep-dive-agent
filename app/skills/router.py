@@ -55,14 +55,24 @@ def _match_industry(low: str, skills: dict) -> dict | None:
     return best
 
 
-def _match_methods(low: str, skills: dict) -> tuple[list[dict], dict[str, list[str]]]:
+def _match_methods(low: str, skills: dict):
+    """返回 (命中且可用的方法包列表, 命中原因, 命中但依赖未就绪的方法包列表)。
+
+    依赖未就绪（needs_runtime / needs_connection）的方法包不参与叠加，
+    但命中结果单独返回 —— 由路由层生成「明确告知用户未落地」的提示，不静默跳过。
+    """
     scored: list[tuple[int, str, dict, list[str]]] = []
+    blocked: list[tuple[int, str, dict, list[str]]] = []
     for sk in skills.values():
-        if sk.get("kind") != "method" or sk.get("status") != "available":
+        if sk.get("kind") != "method":
             continue
         score, reasons = _score_skill(sk, low)
-        if score > 0:
+        if score <= 0:
+            continue
+        if sk.get("status") == "available":
             scored.append((score, sk["id"], sk, reasons))
+        elif sk.get("status") in ("needs_runtime", "needs_connection"):
+            blocked.append((score, sk["id"], sk, reasons))
     # 互斥组：每组只留 (-score, id) 最小的那个（战略类问题点名者因强词得分自然胜出）
     picked_ids: set[str] = set()
     for group in MUTEX_GROUPS:
@@ -75,7 +85,34 @@ def _match_methods(low: str, skills: dict) -> tuple[list[dict], dict[str, list[s
     final.sort(key=lambda x: (-x[0], x[1]))
     final = final[:MAX_METHODS]
     reasons_map = {x[1]: x[3] for x in final}
-    return [x[2] for x in final], reasons_map
+    blocked.sort(key=lambda x: (-x[0], x[1]))
+    blocked = blocked[:MAX_METHODS]
+    return [x[2] for x in final], reasons_map, [x[2] for x in blocked]
+
+
+def _unavailable_entry(sk: dict) -> dict:
+    requires = list(sk.get("requires_runtime") or []) + list(sk.get("requires_connection") or [])
+    return {
+        "id": sk["id"],
+        "name": sk.get("label") or sk["id"],
+        "status": sk.get("status"),
+        "requires": requires,
+    }
+
+
+def _unavailable_note(blocked: list[dict]) -> str:
+    """依赖未就绪的方法包：明确让模型告知用户「暂不可执行」，禁止静默跳过或假装执行。"""
+    if not blocked:
+        return ""
+    parts = []
+    for b in blocked:
+        need = "、".join(b.get("requires") or []) or "运行时/连接"
+        parts.append(f"「{b['name']}」（{b['id']}，需要 {need}，当前未接入）")
+    return (
+        "【能力边界提示】用户问题命中了依赖未就绪的方法辅助包：" + "；".join(parts) + "。"
+        "必须在回答开头明确告知用户该方法当前暂不可执行、缺少什么（运行时或连接），"
+        "不得假装已经执行，也不要静默改用其他方法；可给出人工替代步骤或所需数据准备。"
+    )
 
 
 def route_skills(message: str = "", pinned: str | None = None,
@@ -117,7 +154,8 @@ def route_skills(message: str = "", pinned: str | None = None,
             industry = get_general()
             source = "default"
 
-    methods, reasons = _match_methods(low, skills) if industry is not None else ([], {})
+    methods, reasons, blocked_skills = _match_methods(low, skills) if industry is not None else ([], {}, [])
+    blocked = [_unavailable_entry(s) for s in blocked_skills]
 
     all_sk = ([industry] if industry else []) + methods
     delegate: set[str] = set()
@@ -137,6 +175,8 @@ def route_skills(message: str = "", pinned: str | None = None,
         "method_ids": [m["id"] for m in methods],
         "method_names": [m.get("label") or m["id"] for m in methods],
         "method_reasons": reasons,
+        "unavailable_methods": blocked,
+        "unavailable_note": _unavailable_note(blocked),
         "delegate_tools": sorted(delegate),
         "sql_tools": sorted(sql),
     }
@@ -163,6 +203,8 @@ def route_from_pack(skill_id: str | None, method_ids: list[str] | None = None,
         "method_ids": [m["id"] for m in methods],
         "method_names": [m.get("label") or m["id"] for m in methods],
         "method_reasons": {},
+        "unavailable_methods": [],
+        "unavailable_note": "",
         "delegate_tools": sorted(delegate),
         "sql_tools": sorted(sql),
     }

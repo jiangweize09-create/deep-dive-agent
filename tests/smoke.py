@@ -1170,7 +1170,19 @@ def test_skills_registry():
     ec = get_skill("ecommerce-operations")
     assert set(ec["references"]) >= {"metrics-handbook.md", "sop-channel-analysis.md"}
 
-    # frontmatter 校验失败必须产出 load_failed + load_error（不静默丢弃）
+    # 分组计数与状态分布：19 方法 = 14 可用 + 4 needs_runtime + 1 needs_connection（competitor-research）
+    by_status = {}
+    for s in groups["method"]:
+        by_status.setdefault(s["status"], []).append(s["id"])
+    assert len(by_status.get("available", [])) == 14, f"可用方法包应为 14：{by_status}"
+    assert sorted(by_status.get("needs_runtime", [])) == [
+        "kmeans-clustering", "logistic-regression", "regression-analysis", "time-series-forecast"]
+    assert by_status.get("needs_connection") == ["competitor-research"]
+    print("[OK] 技能包 v2：6 行业 + 1 通用 + 19 方法（14 可用 / 4 待运行时 / 1 待连接），字段与依赖状态正确")
+
+
+def test_skills_frontmatter_errors():
+    """坏技能包校验：未知/错层工具、非法 kind、名字不一致、references 缺失 → load_failed + load_error。"""
     import tempfile
     from pathlib import Path
 
@@ -1183,27 +1195,66 @@ def test_skills_registry():
         (good / "SKILL.md").write_text(
             "---\nname: demo-good\nkind: industry\ndescription: 演示\ndelegate_tools: [delegate_sql]\n"
             "sql_tools: [run_sql]\n---\n正文", encoding="utf-8")
-        bad = root / "demo-bad"
-        bad.mkdir()
-        (bad / "SKILL.md").write_text(
-            "---\nname: demo-bad\nkind: industry\ndescription: 坏包\n"
+
+        # 错层：SQL 工具 search_schema 被写进 delegate_tools
+        wrong_layer = root / "demo-wrong-layer"
+        wrong_layer.mkdir()
+        (wrong_layer / "SKILL.md").write_text(
+            "---\nname: demo-wrong-layer\nkind: industry\ndescription: 坏包\n"
             "delegate_tools: [search_schema]\nsql_tools: [run_sql]\n---\n正文", encoding="utf-8")
+
+        # 未知 SQL 工具
+        unknown = root / "demo-unknown-tool"
+        unknown.mkdir()
+        (unknown / "SKILL.md").write_text(
+            "---\nname: demo-unknown-tool\nkind: method\ndescription: 坏包\n"
+            "delegate_tools: [delegate_sql]\nsql_tools: [no_such_tool]\n---\n正文", encoding="utf-8")
+
+        # 非法 kind
+        bad_kind = root / "demo-kind"
+        bad_kind.mkdir()
+        (bad_kind / "SKILL.md").write_text(
+            "---\nname: demo-kind\nkind: weird\ndescription: 坏包\n---\n正文", encoding="utf-8")
+
+        # 声明了不存在的 reference
+        missing_ref = root / "demo-missing-ref"
+        missing_ref.mkdir()
+        (missing_ref / "SKILL.md").write_text(
+            "---\nname: demo-missing-ref\nkind: method\ndescription: 坏包\n"
+            "delegate_tools: [delegate_sql]\nsql_tools: [run_sql]\nreferences: [nope.md]\n---\n正文",
+            encoding="utf-8")
+
+        # name 与目录名不一致
+        wrong_name = root / "demo-wrong-name"
+        wrong_name.mkdir()
+        (wrong_name / "SKILL.md").write_text(
+            "---\nname: other-name\nkind: method\ndescription: 坏包\n"
+            "delegate_tools: [delegate_sql]\nsql_tools: [run_sql]\n---\n正文", encoding="utf-8")
+
         skills, errors = load_all(root)
         assert "demo-good" in skills and skills["demo-good"]["status"] == "available"
-        assert len(errors) == 1 and errors[0]["id"] == "demo-bad"
-        assert errors[0]["status"] == "load_failed" and "delegate_tools" in errors[0]["load_error"]
-        wrong = root / "demo-kind"
-        wrong.mkdir()
-        (wrong / "SKILL.md").write_text("---\nname: demo-kind\nkind: weird\ndescription: x\n---\n",
-                                        encoding="utf-8")
-        sk_bad, err_bad = load_skill(wrong)
-        assert sk_bad is None and err_bad and err_bad["status"] == "load_failed"
-    print("[OK] 技能包 v2：6 行业 + 1 通用 + 19 方法，分层工具校验/坏包 load_failed 暴露/依赖状态")
+        err_by_id = {e["id"]: e for e in errors}
+        assert set(err_by_id) == {"demo-wrong-layer", "demo-unknown-tool", "demo-kind",
+                                  "demo-missing-ref", "demo-wrong-name"}, f"漏报/误报：{sorted(err_by_id)}"
+        assert all(e["status"] == "load_failed" and e["load_error"] for e in errors)
+        assert "delegate_tools" in err_by_id["demo-wrong-layer"]["load_error"]
+        assert "sql_tools" in err_by_id["demo-unknown-tool"]["load_error"]
+        assert "kind" in err_by_id["demo-kind"]["load_error"]
+        assert "references" in err_by_id["demo-missing-ref"]["load_error"]
+        assert "不一致" in err_by_id["demo-wrong-name"]["load_error"]
+
+        sk_bad, err_bad = load_skill(wrong_layer := root / "demo-wrong-layer")
+        assert sk_bad is None and err_bad["status"] == "load_failed"
+        # 目录里没有 SKILL.md → 不是技能（跳过不算错误）
+        empty = root / "not-a-skill"
+        empty.mkdir()
+        assert load_skill(empty) == (None, None)
+    print("[OK] 坏技能包：错层/未知工具/非法 kind/缺 references/名字不符 5 类均 load_failed 且带原因")
 
 
 def test_skills_tool_boundary():
-    """工具分层边界：主 Agent 只拿 delegate_tools；SQL 子 Agent 白名单按 sql_tools 取并集。"""
-    from app.agent.graph import build_graph
+    """工具分层边界：主 Agent 只拿 delegate_tools；SQL 白名单并集；锁定工具不被开关交没。"""
+    from app.agent.graph import build_graph, resolve_sql_allow
     from app.skills.router import route_skills
 
     r = route_skills("GMV 跌了怎么分析")
@@ -1217,9 +1268,20 @@ def test_skills_tool_boundary():
     assert "ab_test" not in r["sql_tools"] and "run_sql" in r["sql_tools"]
     r_ab = route_skills("A/B 测试结果不显著，帮我解读")
     assert "ab-test-analysis" in r_ab["method_ids"] and "ab_test" in r_ab["sql_tools"]
-    # 方法包与行业包工具取并集，不丢行业包的委派工具
     assert "delegate_viz" in r_ab["delegate_tools"] and "delegate_sql" in r_ab["delegate_tools"]
-    print("[OK] 技能工具边界：主 Agent delegate_tools 分层装配 + SQL 层并集（ab_test 仅 A/B 方法解锁）")
+
+    # 前端工具开关与 sql_tools 求交集：只勾 search_schema 时 run_sql/validate_sql 必须保留
+    allow_only_schema = resolve_sql_allow(r, ["search_schema"])
+    assert set(allow_only_schema) == {"run_sql", "validate_sql", "search_schema"}, \
+        f"锁定工具被交没了：{allow_only_schema}"
+    # 开关全不勾（空列表按契约=不额外限制）→ 返回完整白名单
+    assert set(resolve_sql_allow(r, None)) == set(r["sql_tools"])
+    assert set(resolve_sql_allow(r, [])) == set(r["sql_tools"])
+    # 勾了与服务端白名单完全不相交的项：仍不能把锁定工具交没
+    off = resolve_sql_allow(r, ["profile_table"]) if "profile_table" in r["sql_tools"] else None
+    if off is not None:
+        assert {"run_sql", "validate_sql"} <= set(off), f"锁定工具丢失：{off}"
+    print("[OK] 技能工具边界：主 Agent 分层装配 + SQL 层并集（ab_test 仅 A/B 解锁）+ 锁定工具始终保留")
 
 
 def test_skill_router_overlay():
@@ -1261,6 +1323,49 @@ def test_skill_router_overlay():
     r_auto = route_skills("竞品分析怎么做", None)
     assert "competitor-research" not in r_auto["method_ids"], "needs_connection 方法不应被自动叠加"
     print("[OK] 技能路由 v2：锁定/自动/general 兜底 + 方法叠加上限与互斥 + 锁定校验")
+
+
+def test_skill_router_unavailable():
+    """依赖未就绪的方法包：命中后不静默跳过，路由给出「明确告知未落地」的边界提示。"""
+    from app.skills.router import route_skills
+
+    r = route_skills("做个回归分析，看看广告投入对销售额的影响")
+    ids = [u["id"] for u in r["unavailable_methods"]]
+    assert "regression-analysis" in ids, f"应命中 needs_runtime 方法：{r['unavailable_methods']}"
+    assert "regression-analysis" not in r["method_ids"], "未就绪方法不应进入叠加列表"
+    u = next(u for u in r["unavailable_methods"] if u["id"] == "regression-analysis")
+    assert u["status"] == "needs_runtime" and "python-sandbox" in u["requires"]
+    assert "未接入" in r["unavailable_note"] and "regression-analysis" in r["unavailable_note"]
+    assert "不得假装" in r["unavailable_note"]
+
+    # needs_connection 同理
+    rc = route_skills("帮我做竞品公开调研并整理对比表")
+    assert any(u["id"] == "competitor-research" and u["status"] == "needs_connection"
+               for u in rc["unavailable_methods"]), rc["unavailable_methods"]
+    assert "browser" in rc["unavailable_note"]
+
+    # 普通问题不产生未就绪提示（避免每次都挂一段能力边界说明）
+    rn = route_skills("上个月 GMV 多少")
+    assert rn["unavailable_methods"] == [] and rn["unavailable_note"] == ""
+    print("[OK] 未就绪方法包：needs_runtime/needs_connection 命中后产出明确提示（不静默跳过、不假装执行）")
+
+
+def test_skill_field_precedence():
+    """skill_id 与旧字段 skill 并存：都传时以 skill_id 为准；单传旧字段仍兼容。"""
+    from app.main import ChatRequest, TaskCreateRequest
+
+    both = ChatRequest.model_validate({
+        "message": "x", "session_id": "s",
+        "skill": "saas-operations", "skill_id": "restaurant-operations"})
+    assert both.skill_id == "restaurant-operations", f"skill_id 应优先：{both.skill_id}"
+    legacy = ChatRequest.model_validate({"message": "x", "session_id": "s", "skill": "saas-operations"})
+    assert legacy.skill_id == "saas-operations", "旧字段 skill 应兼容映射到 skill_id"
+    new_only = ChatRequest.model_validate({"message": "x", "session_id": "s", "skill_id": "general"})
+    assert new_only.skill_id == "general"
+    t = TaskCreateRequest.model_validate({"goal": "g", "skill": "saas-operations",
+                                          "skill_id": "restaurant-operations"})
+    assert t.skill_id == "restaurant-operations", f"任务创建也应 skill_id 优先：{t.skill_id}"
+    print("[OK] 字段优先级：skill_id > 旧 skill（旧字段单独使用兼容）")
 
 
 def test_trace_and_task_store():
@@ -1363,7 +1468,10 @@ if __name__ == "__main__":
     test_coverage_note()
     test_asr_config()
     test_skills_registry()
+    test_skills_frontmatter_errors()
     test_skills_tool_boundary()
     test_skill_router_overlay()
+    test_skill_router_unavailable()
+    test_skill_field_precedence()
     test_trace_and_task_store()
     print("\n全部冒烟测试通过 ✔")

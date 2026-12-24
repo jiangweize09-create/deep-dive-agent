@@ -113,7 +113,7 @@ class ChatRequest(BaseModel):
     tool_allowlist: list[str] | None = Field(
         default=None, validation_alias=AliasChoices("tool_allowlist", "skills"))
     # 显式锁定的行业主包 id（前端技能选择器选择）；None = 自动匹配行业包（无命中落 general）
-    # 旧字段名 skill 仍兼容接收（AliasChoices），新代码统一用 skill_id。
+    # 旧字段名 skill 仍兼容接收但已 deprecated；同传时以 skill_id 为准（AliasChoices 顺序优先）。
     skill_id: str | None = Field(
         default=None, validation_alias=AliasChoices("skill_id", "skill"))
     # 关联任务 id：由 /api/tasks 创建后传入；/api/chat 直接调用时自动生成
@@ -162,12 +162,19 @@ async def skills_list():
     from .skills.registry import grouped_skills
 
     g = grouped_skills()
+    methods = g["method"]
     return {
         "ok": True,
         "groups": g,
-        "skills": g["industry"] + g["general"] + g["method"] + g["errors"],
-        "counts": {"industry": len(g["industry"]), "general": len(g["general"]),
-                   "method": len(g["method"]), "load_failed": len(g["errors"])},
+        "skills": g["industry"] + g["general"] + methods + g["errors"],
+        "counts": {
+            "industry": len(g["industry"]), "general": len(g["general"]),
+            "method": len(methods),
+            "method_available": sum(1 for s in methods if s["status"] == "available"),
+            "method_needs_connection": sum(1 for s in methods if s["status"] == "needs_connection"),
+            "method_needs_runtime": sum(1 for s in methods if s["status"] == "needs_runtime"),
+            "load_failed": len(g["errors"]),
+        },
     }
 
 
@@ -429,6 +436,7 @@ def _public_route(route: dict | None) -> dict | None:
         "method_ids": list(route.get("method_ids") or []),
         "method_names": list(route.get("method_names") or []),
         "method_reasons": route.get("method_reasons") or {},
+        "unavailable_methods": list(route.get("unavailable_methods") or []),
     }
 
 

@@ -135,6 +135,28 @@ def get_checkpointer():
 _graph_cache: dict = {}
 
 
+def resolve_sql_allow(routing: dict, allow: list[str] | None) -> list[str] | None:
+    """SQL 子 Agent 工具白名单：routing.sql_tools ∩ 前端工具开关，但锁定工具（run_sql/validate_sql）始终保留。
+
+    - allowance 为空/None：按路由白名单原样返回；
+    - 交集结果不会把锁定工具交没；交集后为空（技能白名单里一个都不在开关内）返回 None 让 get_tools 按全开兜底，
+      但锁定工具仍由 get_tools 的 LOCKED 集合强制保留。
+    """
+    from ..tools import LOCKED
+
+    sql_allow = list(routing.get("sql_tools") or [])
+    if not allow:
+        return sql_allow or None
+    keep = set(allow) | set(LOCKED)
+    inter = [t for t in sql_allow if t in keep]
+    # 锁定工具若在技能白名单内却被开关排掉：补回（LOCKED 语义：不允许被关掉）
+    for locked in LOCKED:
+        if locked in sql_allow and locked not in inter:
+            inter.append(locked)
+    inter.sort()
+    return inter or None
+
+
 def build_graph(base_url: str, api_key: str, model: str, allow: list[str] | None = None,
                 routing: dict | None = None):
     from .llm import ReasoningChatOpenAI as ChatOpenAI
@@ -147,11 +169,8 @@ def build_graph(base_url: str, api_key: str, model: str, allow: list[str] | None
     # - SQL 子 Agent 的工具白名单 = routing.sql_tools（与前端的 tool_allowlist 取交集，None 表示不额外限制）；
     # - routing=None（老调用/评测单测）时保持旧行为：全部委派工具 + allow 直通。
     if routing is not None:
-        sql_allow = list(routing.get("sql_tools") or [])
-        if allow:
-            inter = [t for t in sql_allow if t in set(allow)]
-            sql_allow = inter or None   # 交成空则退回不限制，避免 get_tools 误判全开/全关
-        business = make_delegate_tools(base_url, api_key, model, sql_allow or None)
+        sql_allow = resolve_sql_allow(routing, allow)
+        business = make_delegate_tools(base_url, api_key, model, sql_allow)
         dt = set(routing.get("delegate_tools") or [])
         business = [t for t in business if t.name in dt]
     else:
@@ -181,6 +200,10 @@ def build_graph(base_url: str, api_key: str, model: str, allow: list[str] | None
                               f"（来源 {src}）；方法辅助包：" \
                               f"{'、'.join(routing.get('method_names') or []) or '无'}。" \
                               f"严格按上述技能步骤与输出格式作答；未声明工具本轮不可用。"
+        # 依赖未就绪的方法包命中提示：必须明确告知用户不可执行，不静默跳过
+        note = routing.get("unavailable_note") or ""
+        if note:
+            system_prompt += "\n\n" + note
 
     async def agent_node(state: AgentState):
         msgs = state["messages"]

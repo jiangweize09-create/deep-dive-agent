@@ -62,8 +62,8 @@ GLM / Moonshot / OpenAI），或 `.env` 配 `XIHUANG_LLM_*`。API Key 存于浏�
   拦截范围以 `tests/smoke.py` 的护栏用例为准，不宣称能穷尽所有绕过写法
 - **确定性洞察**：趋势 / 环比 / z-score 异常 / 集中度全部代码计算，日期解析、维度值采样同理
   ——模型只组织语言，从头到尾不产生一个数字
-- **Agent Skills 技能包（三层）**：6 个行业主包（前端可锁定，含 general 通用兜底）+ 19 个方法辅助包
-  （按问题意图自动叠加 0–2 个，互斥组/权重确定性路由）+ `skills/<id>/SKILL.md` 与 `references/`（11 篇 SOP 即 RAG 语料）。
+- **Agent Skills 技能包（三层）**：6 个行业主包（前端可锁定，含 general 通用兜底）+ 19 个方法辅助包（18 正式 + competitor-research 待连接；
+  按问题意图自动叠加 0–2 个，互斥组/权重确定性路由；needs_runtime/connection 命中会明确提示未落地）+ `skills/<id>/SKILL.md` 与 `references/`（11 篇 SOP 即 RAG 语料）。
   frontmatter 分层声明 `delegate_tools`（主 Agent）与 `sql_tools`（SQL 子 Agent）并集装配，未知/错层工具直接
   `load_failed` 暴露；`requires_runtime/requires_connection` 未满足的技能置灰不对外承诺可执行
 - **评测可复现**：46 条 Golden Set（判定规则确定性，不依赖 LLM Judge；未配模型时只跑
@@ -404,7 +404,7 @@ deep-dive-agent/  # 仓库名与本地目录同名
 │   └── src/pages/         # Chat · Tasks(任务时间线) · Dashboard · Data · ArtifactsPage · Settings（个性化/工具/技能包/LLM/使用统计）
 ├── frontend/              # dist/（React 构建产物，唯一入口）
 │   └── vendor/            # echarts.min.js（报告 HTML 内嵌用）
-├── tests/smoke.py         # 冒烟自测 39 项（纯本地可重复运行，CI 确定性回归门禁）
+├── tests/smoke.py         # 冒烟自测 42 项（纯本地可重复运行，CI 确定性回归门禁）
 ├── docs/                  # 演示脚本 · 产品截图 · 评测报告留档（eval-reports/）
 ├── .github/workflows/smoke.yml   # CI：后端冒烟 + 前端 typecheck/build
 ├── SECURITY.md            # 安全边界与部署须知（部署前必读）
