@@ -1,0 +1,25 @@
+skill: rfm-analysis
+cases:
+  - question: "会员怎么分层运营？"
+    expected_skill: rfm-analysis
+    checks:
+      - 应包含：R
+      - 应包含：F
+      - 应包含：M定义
+      - 应包含：阈值
+      - 应包含：分层占比
+      - 禁止出现：阈值不披露
+  - question: "哪些用户快流失了？"
+    expected_skill: rfm-analysis
+    checks:
+      - 应包含：R值
+      - 应包含：历史频次
+      - 应包含：挽回层
+      - 禁止出现：把新用户当流失
+  - question: "高价值用户有什么特征？"
+    expected_skill: rfm-analysis
+    checks:
+      - 应包含：金额占比
+      - 应包含：品类偏好
+      - 应包含：复购
+      - 禁止出现：因果断言

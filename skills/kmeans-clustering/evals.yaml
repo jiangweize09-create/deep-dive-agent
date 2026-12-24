@@ -1,0 +1,22 @@
+skill: kmeans-clustering
+cases:
+  - question: "用户能聚成几类？"
+    expected_skill: kmeans-clustering
+    checks:
+      - 应包含：特征选择
+      - 应包含：标准化
+      - 应包含：K选择
+      - 禁止出现：未标准化
+  - question: "每类用户什么样？"
+    expected_skill: kmeans-clustering
+    checks:
+      - 应包含：簇中心
+      - 应包含：规模
+      - 应包含：特征对比
+      - 禁止出现：凭空命名
+  - question: "聚类稳定吗？"
+    expected_skill: kmeans-clustering
+    checks:
+      - 应包含：种子敏感性
+      - 应包含：子样本验证
+      - 禁止出现：只跑一次下结论

@@ -1,22 +1,35 @@
 ---
 name: swot-analysis
-label: SWOT 分析
 kind: method
-description: SWOT 战略分析：优势/劣势/机会/威胁四象限，判断需标注数据依据与假设
-example_question: 用 SWOT 分析一下我们公司的业务
-
-triggers: [SWOT, swot模型, 优势劣势机会威胁]
-weak_triggers: [机会, 威胁, 优势, 劣势, 战略分析]
-delegate_tools: [delegate_sql, rag_retrieve]
-sql_tools: [search_schema, search_metrics, resolve_date_range, validate_sql, run_sql]
-references: [swot-analysis.md]
+label: SWOT分析
+description: 结合数据证据梳理优势劣势机会威胁并转成行动
+example_question: "帮我做一份SWOT分析，要有数据依据"
+triggers: ["SWOT", "优势劣势机会威胁", "优势和劣势"]
+weak_triggers: ["优劣势", "内外部因素", "机会与威胁"]
+delegate_tools: ["rag_retrieve"]
+sql_tools: ["search_schema", "search_metrics", "resolve_date_range", "profile_table", "validate_sql", "run_sql", "generate_chart", "persist_result", "data_coverage"]
+references: ["swot-analysis.md"]
 requires_connection: []
 requires_runtime: []
 ---
 
-# SWOT 分析
+# SWOT分析（方法辅助技能包）
 
-先 rag_retrieve 取 swot-analysis.md，按四象限组织；有数据支撑的判断用 delegate_sql 补数字。
-四象限补全：内部优势(S)/劣势(W) 与外部机会(O)/威胁(T)，无数据支撑的写为「假设/待验证」。
-结尾落到可执行优先级（SO 增长 / WT 防守等组合策略）。
-输出：四象限表 + 依据说明 + 建议优先级。
+> 定位：方法包，由系统根据问题自动调用，与用户选择的主行业包叠加使用；不单独决定行业口径。
+
+## 适用条件
+已有经营数据与市场/竞品信息，内部外部因素可区分。
+
+## 执行步骤
+1. 内部因素只写可由数据或事实验证的优势/劣势，标注证据。
+2. 外部机会/威胁注明来源，无来源标为假设待核查。
+3. 交叉生成SO/WO/ST/WT行动，不停留在四象限罗列。
+4. 每条行动给负责人维度、验证指标与时间窗建议。
+
+## 输出格式
+四象限表（每项带证据/假设标注）；交叉行动清单。
+
+## 注意事项
+不把愿望写成优势；外部信息不编造竞品数据；SWOT是整理框架不是结论本身。
+- 不编造数据与行业基准；基准需用户提供或查公开来源并注明。
+- 结论标注证据强度：数据证实 / 合理推断 / 待验证假设。

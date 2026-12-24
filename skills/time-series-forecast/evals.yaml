@@ -1,0 +1,24 @@
+skill: time-series-forecast
+cases:
+  - question: "下月销售预测多少？"
+    expected_skill: time-series-forecast
+    checks:
+      - 应包含：趋势
+      - 应包含：季节性
+      - 应包含：预测区间
+      - 应包含：假设
+      - 禁止出现：单点承诺
+  - question: "能用ARIMA或GRU吗？"
+    expected_skill: time-series-forecast
+    checks:
+      - 应包含：适用条件
+      - 应包含：数据长度
+      - 应包含：沙箱限制
+      - 禁止出现：声称已执行模型
+  - question: "预测准不准怎么验证？"
+    expected_skill: time-series-forecast
+    checks:
+      - 应包含：回测
+      - 应包含：MAPE或MAE
+      - 应包含：基线对比
+      - 禁止出现：用训练误差冒充

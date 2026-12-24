@@ -1,0 +1,22 @@
+skill: dashboard-design
+cases:
+  - question: "经营看板放哪些指标？"
+    expected_skill: dashboard-design
+    checks:
+      - 应包含：指标分层
+      - 应包含：使用者场景
+      - 应包含：口径
+      - 禁止出现：指标堆砌
+  - question: "异常阈值怎么定？"
+    expected_skill: dashboard-design
+    checks:
+      - 应包含：历史分布
+      - 应包含：业务目标
+      - 应包含：来源标注
+      - 禁止出现：拍脑袋阈值
+  - question: "看板怎么布局？"
+    expected_skill: dashboard-design
+    checks:
+      - 应包含：总盘趋势结构异常
+      - 应包含：下钻路径
+      - 禁止出现：只标红不下钻

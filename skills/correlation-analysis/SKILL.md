@@ -1,22 +1,35 @@
 ---
 name: correlation-analysis
-label: 相关性分析
 kind: method
-description: 相关性分析：变量共变方向与强度、相关与因果的边界
-example_question: 广告投入和销售额是不是相关的？
-
-triggers: [相关性, 相关系数, 相关分析, 正相关, 负相关, pearson]
-weak_triggers: [相关, 共变, 关联性]
-delegate_tools: [delegate_sql, rag_retrieve]
-sql_tools: [search_schema, search_metrics, resolve_date_range, validate_sql, run_sql, generate_chart, persist_result, data_coverage]
+label: 相关性分析
+description: 评估两变量相关强度与方向，区分相关与因果
+example_question: "广告投入和销售额相关性强吗？"
+triggers: ["相关性", "相关系数", "散点图", "线性相关"]
+weak_triggers: ["关系强吗", "一起涨", "一起跌"]
+delegate_tools: ["delegate_sql", "delegate_viz"]
+sql_tools: ["search_schema", "search_metrics", "resolve_date_range", "profile_table", "validate_sql", "run_sql", "generate_chart", "persist_result", "data_coverage"]
 references: []
 requires_connection: []
 requires_runtime: []
 ---
 
-# 相关性分析
+# 相关性分析（方法辅助技能包）
 
-先明确变量与时间粒度，聚合到同一粒度后再算相关系数（Pearson 用于线性关系，单调非线性看 Spearman）。
-取数走 delegate_sql；用 SQL 或现有工具能算的直接算，算不了说明限制并给需要的输入。
-必须提示：相关不等于因果，样本少/趋势共同驱动都可能造成伪相关。
-输出：样本量、相关系数、方向与强度解读 + 边界提示。
+> 定位：方法包，由系统根据问题自动调用，与用户选择的主行业包叠加使用；不单独决定行业口径。
+
+## 适用条件
+有两个可配对的数值变量且样本量足够。
+
+## 执行步骤
+1. 先画散点图看形态、异常点与分群，禁止只报相关系数。
+2. 线性关系用Pearson，单调非线性用Spearman，并报告样本量与置信区间。
+3. 检查混杂因素（如季节、促销、渠道结构），必要时分层看相关。
+4. 明确结论边界：相关不等于因果，给出验证因果的实验/准实验建议。
+
+## 输出格式
+散点图；相关系数与样本量；混杂因素讨论；因果验证建议。
+
+## 注意事项
+异常点可主导Pearson；聚合数据相关可能与个体层面相反（生态谬误）；时间序列自相关会虚增相关。
+- 不编造数据与行业基准；基准需用户提供或查公开来源并注明。
+- 结论标注证据强度：数据证实 / 合理推断 / 待验证假设。

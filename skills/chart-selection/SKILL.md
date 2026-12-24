@@ -1,22 +1,35 @@
 ---
 name: chart-selection
-label: 图表选择
 kind: method
-description: 图表选型建议：按数据形状（趋势/对比/分布/构成/关系）推荐合适图表
-example_question: 趋势数据应该用什么图？
-
-triggers: [用什么图, 图表选择, 图表类型, 画什么图, 怎么画图]
-weak_triggers: [可视化, 图表, 趋势图, 占比图]
-delegate_tools: [delegate_sql, rag_retrieve]
-sql_tools: [search_schema, search_metrics, resolve_date_range, validate_sql, run_sql, generate_chart, persist_result, data_coverage]
+label: 图表选择
+description: 按问题与数据形态选择合适图表并避免误导
+example_question: "这组数据用什么图最合适？"
+triggers: ["用什么图", "图表选择", "画什么图", "可视化形式"]
+weak_triggers: ["柱状图还是折线图", "图表类型"]
+delegate_tools: ["delegate_viz", "generate_dashboard"]
+sql_tools: ["generate_chart", "run_sql", "validate_sql"]
 references: []
 requires_connection: []
 requires_runtime: []
 ---
 
-# 图表选择
+# 图表选择（方法辅助技能包）
 
-先判断数据形状：时间趋势 / 分类对比 / 构成占比 / 分布 / 相关关系。
-推荐原则：趋势用折线、少量分类对比用柱状、构成用堆叠或饼（≤5 类）、分布用直方/箱线、关系用散点。
-需要实际出图时走 delegate_sql 取数并 generate_chart；注明坐标轴、单位与筛选条件。
-输出：推荐图表 + 理由 + 不推荐的图与原因。
+> 定位：方法包，由系统根据问题自动调用，与用户选择的主行业包叠加使用；不单独决定行业口径。
+
+## 适用条件
+已有查询结果，需要呈现趋势、对比、构成、分布或关系。
+
+## 执行步骤
+1. 先定问题类型：趋势用折线，类别对比用条形，构成用堆积/占比，分布用直方/箱线，关系用散点，贡献拆解用瀑布，漏斗用漏斗图。
+2. 检查数据点数量、类别数、量纲与是否双轴；双轴必须标注且谨慎。
+3. 柱状图纵轴从0开始（特殊情况说明），排序有逻辑，标题写清口径与时间。
+4. 一图一结论，标注关键点，不堆叠无关系列。
+
+## 输出格式
+推荐图型与理由；备选图；标题/口径标注建议。
+
+## 注意事项
+饼图类别过多不可读；双轴易制造假相关；截断纵轴夸大差异；3D图禁用。
+- 不编造数据与行业基准；基准需用户提供或查公开来源并注明。
+- 结论标注证据强度：数据证实 / 合理推断 / 待验证假设。

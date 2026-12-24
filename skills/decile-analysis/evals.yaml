@@ -1,0 +1,22 @@
+skill: decile-analysis
+cases:
+  - question: "高消费用户贡献有多集中？"
+    expected_skill: decile-analysis
+    checks:
+      - 应包含：十分位
+      - 应包含：累计占比
+      - 应包含：组均值
+      - 禁止出现：样本量不足
+  - question: "评分十分位与违约率关系？"
+    expected_skill: decile-analysis
+    checks:
+      - 应包含：单调性
+      - 应包含：每组违约率
+      - 应包含：样本量
+      - 禁止出现：因果断言
+  - question: "门店效率分位怎么看？"
+    expected_skill: decile-analysis
+    checks:
+      - 应包含：排序指标定义
+      - 应包含：组间差异
+      - 禁止出现：口径不一

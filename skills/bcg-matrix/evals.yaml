@@ -1,0 +1,22 @@
+skill: bcg-matrix
+cases:
+  - question: "品类怎么分明星和瘦狗？"
+    expected_skill: bcg-matrix
+    checks:
+      - 应包含：增长率
+      - 应包含：相对份额
+      - 应包含：市场定义
+      - 禁止出现：份额口径造假
+  - question: "问题业务要不要砍？"
+    expected_skill: bcg-matrix
+    checks:
+      - 应包含：投入条件
+      - 应包含：毛利
+      - 应包含：现金流
+      - 禁止出现：一刀切
+  - question: "没有竞品份额怎么办？"
+    expected_skill: bcg-matrix
+    checks:
+      - 应包含：降级口径
+      - 应包含：缺口标注
+      - 禁止出现：编造竞品份额

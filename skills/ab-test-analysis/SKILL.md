@@ -1,23 +1,36 @@
 ---
 name: ab-test-analysis
-label: A/B 实验解读
 kind: method
-description: A/B 测试方案审查与结果解读：显著性、样本量、指标选择与常见陷阱
-example_question: A/B 测试结果不显著，是不是就说明没效果？
-
-triggers: [A/B, AB 测试, AB测试, 实验组, 对照组, 显著性, 假设检验, p 值, p值, 置信区间]
-weak_triggers: [实验, 样本量, 分流, 指标提升]
-delegate_tools: [delegate_sql, rag_retrieve]
-sql_tools: [search_schema, search_metrics, resolve_date_range, validate_sql, run_sql, generate_chart, persist_result, data_coverage, ab_test]
-references: [ab_testing.md]
+label: A/B测试分析
+description: 对A/B实验做显著性检验、效应量与上线建议
+example_question: "新版落地页转化率比旧版高，能上线吗？"
+triggers: ["A/B", "AB测试", "AB实验", "显著性", "显著", "实验组", "对照组", "能不能上线"]
+weak_triggers: ["新版旧版对比", "转化率提升", "p值"]
+delegate_tools: ["delegate_sql"]
+sql_tools: ["ab_test", "profile_table", "run_sql", "validate_sql", "generate_chart"]
+references: ["ab_testing.md"]
 requires_connection: []
 requires_runtime: []
 ---
 
-# A/B 实验解读
+# A/B测试分析（方法辅助技能包）
 
-先检索 ab_testing.md 确认口径，再检查实验：假设、分流、指标、样本量、时长。
-需要实验数据时走 delegate_sql（可调用 ab_test 工具做显著性检验）。
-解读顺序：差异大小 → 显著性 / 置信区间 → 是否符合最小可检测效应 → 局限。
-不显著不等于「没效果」，要区分「无差异」与「样本不足」。
-输出：结论（显著/不显著/样本不足）+ 依据数字 + 风险提示。
+> 定位：方法包，由系统根据问题自动调用，与用户选择的主行业包叠加使用；不单独决定行业口径。
+
+## 适用条件
+已有对照组/实验组分组数据与核心指标；随机分流基本可信。
+
+## 执行步骤
+1. 确认实验单位（用户/会话/订单）、分流比例、实验期与核心指标定义。
+2. 检查样本量、分组均衡（SRM）、异常值与长尾，必要时做截尾敏感性分析。
+3. 调用ab_test做比例或均值检验，报告效应量、置信区间与p值，不只报显著/不显著。
+4. 同时看护栏指标（退款、投诉、收入）是否受损。
+5. 给上线/不上线/继续实验建议，并说明最小可检测效应与所需样本。
+
+## 输出格式
+结论先行：效应量+置信区间+p值；样本与分流检查；护栏指标；建议与风险。
+
+## 注意事项
+p值不是上线概率；多指标多重比较要提示假阳性；实验中途偷看并提前停止会放大假阳性；收入类长尾指标优先看稳健估计。
+- 不编造数据与行业基准；基准需用户提供或查公开来源并注明。
+- 结论标注证据强度：数据证实 / 合理推断 / 待验证假设。

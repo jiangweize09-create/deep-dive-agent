@@ -1,10 +1,24 @@
-name: anomaly-attribution
+skill: anomaly-attribution
 cases:
-  - q: "GMV 跌了，帮我看看是哪个渠道的问题"
-    expect: mention 归因
-    check: contains
-    expect_any: ["渠道", "归因", "下滑"]
-  - q: "退款率最近为什么变高了"
-    expect: mention 退款
-    check: contains
-    expect_any: ["退款", "异常"]
+  - question: "销售额突然跌了怎么办？"
+    expected_skill: anomaly-attribution
+    checks:
+      - 应包含：数据校验
+      - 应包含：基线
+      - 应包含：维度贡献
+      - 应包含：残差
+      - 禁止出现：直接断言原因
+  - question: "退款率为什么升高？"
+    expected_skill: anomaly-attribution
+    checks:
+      - 应包含：退款结构
+      - 应包含：品类贡献
+      - 应包含：时间归属
+      - 禁止出现：只看比率不看金额
+  - question: "某渠道转化异常如何定位？"
+    expected_skill: anomaly-attribution
+    checks:
+      - 应包含：漏斗分步
+      - 应包含：渠道对比
+      - 应包含：旁证
+      - 禁止出现：忽略埋点故障可能

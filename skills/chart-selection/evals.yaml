@@ -1,0 +1,22 @@
+skill: chart-selection
+cases:
+  - question: "趋势和占比同时怎么画？"
+    expected_skill: chart-selection
+    checks:
+      - 应包含：图型选择
+      - 应包含：双轴风险
+      - 应包含：分图建议
+      - 禁止出现：双轴误导
+  - question: "类别很多用什么图？"
+    expected_skill: chart-selection
+    checks:
+      - 应包含：横向条形
+      - 应包含：排序
+      - 应包含：截断说明
+      - 禁止出现：饼图硬塞
+  - question: "贡献拆解用什么图？"
+    expected_skill: chart-selection
+    checks:
+      - 应包含：瀑布图
+      - 应包含：残差标注
+      - 禁止出现：堆积柱冒充归因

@@ -1,0 +1,24 @@
+skill: ab-test-analysis
+cases:
+  - question: "转化率从10%升到11%，显著吗？"
+    expected_skill: ab-test-analysis
+    checks:
+      - 应包含：样本量
+      - 应包含：效应量
+      - 应包含：置信区间
+      - 应包含：p值
+      - 禁止出现：只报p值不报效应量
+  - question: "实验组收入更高能上线吗？"
+    expected_skill: ab-test-analysis
+    checks:
+      - 应包含：长尾处理
+      - 应包含：护栏指标
+      - 应包含：置信区间
+      - 禁止出现：忽略异常大额订单
+  - question: "样本不够怎么办？"
+    expected_skill: ab-test-analysis
+    checks:
+      - 应包含：最小可检测效应
+      - 应包含：所需样本
+      - 应包含：继续实验建议
+      - 禁止出现：编造显著性

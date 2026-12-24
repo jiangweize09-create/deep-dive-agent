@@ -1,22 +1,82 @@
 ---
 name: saas-operations
-label: SaaS 运营
 kind: industry
-description: SaaS 订阅业务分析：MRR/ARR、续约、流失、增购与激活
-example_question: 本季度 MRR 和净收入留存率（NDR）是多少？
-
-triggers: [SaaS, MRR, ARR, 订阅, 续约, churn, 流失率, 席位, 增购, 激活率, NDR]
-weak_triggers: [流失, 续费, 客户, 付费, 套餐]
-delegate_tools: [delegate_sql, delegate_viz, rag_retrieve, generate_dashboard]
-sql_tools: [search_schema, search_metrics, resolve_date_range, profile_table, validate_sql, run_sql, generate_chart, persist_result, data_coverage]
-references: []
+label: SaaS运营
+description: 分析新增、留存、付费转化、ARPU、LTV与CAC回收，诊断增长与变现质量
+example_question: "分析最近三个月新增用户、7日留存、付费转化和CAC回收期，判断增长是否健康"
+triggers: ["SaaS", "付费转化", "ARPU", "LTV", "CAC回收"]
+weak_triggers: ["订阅收入", "用户留存", "获客成本", "流失率"]
+delegate_tools: ["delegate_sql", "delegate_viz", "rag_retrieve"]
+sql_tools: ["search_schema", "search_metrics", "resolve_date_range", "profile_table", "validate_sql", "run_sql", "generate_chart", "persist_result", "data_coverage"]
+references: ["metrics.md"]
 requires_connection: []
 requires_runtime: []
 ---
 
-# SaaS 运营
+# SaaS/互联网运营技能包
 
-SaaS 口径：MRR = 当月活跃订阅的月度经常性收入，churn = 当月取消金额 / 月初 MRR，NDR = (期初 + 增购 - 降级 - 流失) / 期初。
-取数走 delegate_sql；先确认订阅表是否有金额与到期日字段。
-分析顺序：MRR 总量与构成 → 新增/流失/增购拆分 → 客户分层 → 激活与留存。
-输出：MRR 拆解表 + 口径说明；没有数据支持的留存/流失归因只写假设。
+## 适用问题
+- 获客渠道质量与激活漏斗
+- 次日/7日/30日留存与同期群分析
+- 付费转化、ARPU/ARPPU、流失与收入留存
+- LTV、CAC与回收期测算
+
+## 分析前必须确认的口径
+- 新增用户按注册、激活还是首次关键行为认定，去重规则是什么？
+- 留存是经典留存、区间留存还是滚动留存，观察窗口是否已成熟？
+- 付费转化分母是新增、激活还是活跃用户，观察期多长？
+- ARPU分母是全部用户还是活跃用户，ARPPU只算付费用户吗？
+- 流失按未续费、取消订阅还是长期不活跃定义？
+- LTV用毛利还是收入，预测周期与折现如何假设？
+- CAC包含广告、渠道佣金、销售人力与免费试用成本吗？
+- 数据范围：门店/渠道/产品线、统计期与对比期、是否同店/同批可比。
+- 若用户未确认关键口径，先用 profile_table 做数据体检并列出待确认项；可以给带假设的初步结果，但必须标注假设，不得把假设写成事实。
+
+## 指标体系
+| 指标 | 公式 | 口径注意事项 |
+|---|---|---|
+| 新增用户 | 统计期首次注册/激活去重用户数 | 注册与激活分开 |
+| 留存率 | 第N日仍活跃用户/同期新增用户 | 未成熟同期群不可直接比 |
+| 付费转化率 | 观察期内付费用户/新增或激活用户 | 分母与观察期须注明 |
+| ARPU | 统计期收入/平均用户数（口径须注明） | 与ARPPU分开 |
+| ARPPU | 统计期收入/付费用户数 | 退款处理须注明 |
+| 用户流失率 | 流失用户/期初用户 | 订阅流失与活跃流失分开 |
+| 收入留存率 | 期末同批客户收入/期初同批客户收入 | 扩容与收缩分开看 |
+| LTV | 单客生命周期毛利贡献（预测须披露假设） | 收入LTV与毛利LTV分开 |
+| CAC | 获客总成本/新增付费或新增用户（须注明） | 成本范围披露 |
+| CAC回收期 | CAC/单客月毛利贡献 | 用毛利不用收入更稳健 |
+
+## 标准分析步骤
+1. 核查用户、事件、订单、订阅与渠道成本数据及去重规则。
+2. 确认新增、激活、留存、付费、流失、收入口径与观察窗口。
+3. 获客侧看渠道新增、激活率、CAC与后续留存/付费质量。
+4. 留存侧做同期群表，只比较已成熟窗口。
+5. 变现侧看付费转化、ARPU/ARPPU、收入留存与流失。
+6. LTV/CAC只在假设披露后测算，并给敏感性区间而非单点结论。
+
+## 归因框架
+增长拆为获客量、激活率、留存、付费转化、ARPPU五段漏斗。收入变化拆新客收入、老客扩容、老客收缩、流失四部分。渠道质量不能只看CAC，要看该渠道留存与付费后的LTV/CAC。留存下降先查版本、渠道结构、新手路径，再谈产品价值。
+
+## 图表建议
+| 问题 | 推荐图 |
+|---|---|
+| 留存同期群 | 热力表/折线：次日7日30日 |
+| 激活付费漏斗 | 漏斗图 |
+| 渠道质量 | 散点：CAC横轴、留存或LTV纵轴 |
+| 收入桥 | 瀑布图：新客/扩容/收缩/流失 |
+| ARPU与付费用户 | 柱线组合 |
+
+## 报告结构模板
+1. 口径与观察窗口
+2. 获客与激活
+3. 留存同期群
+4. 付费转化与ARPU/ARPPU
+5. LTV/CAC与回收期（含假设）
+6. 风险：未成熟同期群与预测不确定性
+
+## 禁止事项
+- 不编造数据、行业基准或外部事实；基准需用户提供或查公开来源并注明，不预设。
+- 口径未确认不下确定性结论；金额、比率、百分点变化必须分清。
+- 不把相关性写成因果；归因贡献保留残差并说明未解释部分。
+- 查询先 validate_sql 后 run_sql；图表数据必须来自查询结果，不手工填数。
+- 样本量、时间窗或数据覆盖不足时明确提示，不用小样本排名制造结论。

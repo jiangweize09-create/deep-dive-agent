@@ -1,0 +1,22 @@
+skill: regression-analysis
+cases:
+  - question: "价格弹性怎么估？"
+    expected_skill: regression-analysis
+    checks:
+      - 应包含：对数模型
+      - 应包含：控制变量
+      - 应包含：置信区间
+      - 禁止出现：因果承诺
+  - question: "哪些因素影响复购？"
+    expected_skill: regression-analysis
+    checks:
+      - 应包含：变量选择
+      - 应包含：共线性
+      - 应包含：稳健性
+      - 禁止出现：只看显著性
+  - question: "回归结果能指导投放吗？"
+    expected_skill: regression-analysis
+    checks:
+      - 应包含：解释边界
+      - 应包含：实验验证建议
+      - 禁止出现：把相关当因果

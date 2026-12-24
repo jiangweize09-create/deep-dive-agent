@@ -1,0 +1,22 @@
+skill: business-model-canvas
+cases:
+  - question: "商业模式画布怎么填？"
+    expected_skill: business-model-canvas
+    checks:
+      - 应包含：九宫格
+      - 应包含：价值主张
+      - 应包含：收入成本
+      - 禁止出现：空话堆砌
+  - question: "模式哪里最脆弱？"
+    expected_skill: business-model-canvas
+    checks:
+      - 应包含：关键假设
+      - 应包含：验证方法
+      - 禁止出现：无数据校验
+  - question: "收入结构健康吗？"
+    expected_skill: business-model-canvas
+    checks:
+      - 应包含：收入占比
+      - 应包含：成本结构
+      - 应包含：数据来源
+      - 禁止出现：编造占比

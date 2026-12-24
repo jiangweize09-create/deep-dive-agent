@@ -1,0 +1,21 @@
+skill: swot-analysis
+cases:
+  - question: "做SWOT要哪些数据？"
+    expected_skill: swot-analysis
+    checks:
+      - 应包含：内部证据
+      - 应包含：外部来源
+      - 应包含：假设标注
+      - 禁止出现：编造竞品信息
+  - question: "SWOT之后做什么？"
+    expected_skill: swot-analysis
+    checks:
+      - 应包含：交叉行动
+      - 应包含：验证指标
+      - 禁止出现：只罗列不行动
+  - question: "优势怎么证明？"
+    expected_skill: swot-analysis
+    checks:
+      - 应包含：数据证据
+      - 应包含：对比基线
+      - 禁止出现：主观形容词堆砌

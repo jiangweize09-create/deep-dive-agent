@@ -333,7 +333,7 @@ items:
   - id: rag_metric_caliber
     category: retrieval
     question: GMV 的计算口径是什么
-    expect_sources: [metrics-handbook]
+    expect_sources: [ecommerce-operations/metrics.md, metrics-handbook]
 
   - id: rag_gmv_drop_sop
     category: retrieval

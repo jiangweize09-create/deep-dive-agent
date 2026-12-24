@@ -386,7 +386,7 @@ def test_rag_retrieval():
     from app.rag import retrieve
 
     cases = [
-        ("GMV 的计算口径是什么", "metrics-handbook"),
+        ("GMV 的计算口径是什么", "ecommerce-operations/metrics.md"),
         ("退款率为什么变高了", "sop-refund-anomaly"),
         ("大促复盘怎么做", "sop-campaign-review"),
         ("新用户转化怎么算", "sop-new-user"),
@@ -1165,10 +1165,14 @@ def test_skills_registry():
 
     # 分层工具字段完整：SQL 工具不写进 delegate_tools（旧包会混层）
     sk = get_skill("restaurant-operations")
-    assert "delegate_sql" in sk["delegate_tools"] and "generate_dashboard" in sk["delegate_tools"]
+    assert "delegate_sql" in sk["delegate_tools"] and "delegate_viz" in sk["delegate_tools"]
     assert "ab_test" not in sk["sql_tools"] and "run_sql" in sk["sql_tools"]
     ec = get_skill("ecommerce-operations")
-    assert set(ec["references"]) >= {"metrics-handbook.md", "sop-channel-analysis.md"}
+    assert "generate_dashboard" in ec["delegate_tools"]
+    # 正式包 metrics.md 与合并保留的旧 references 都在，声明与实际一致
+    assert set(ec["references"]) == {"metrics.md", "metrics-handbook.md", "sop-channel-analysis.md"}
+    # 评测用例总数：正式 24 包 84 条（行业 6×5 + 方法 18×3）+ 自建 competitor-research 1 条 = 85
+    assert sum(x["eval_cases"] for x in list_skills()) == 85
 
     # 分组计数与状态分布：19 方法 = 14 可用 + 4 needs_runtime + 1 needs_connection（competitor-research）
     by_status = {}

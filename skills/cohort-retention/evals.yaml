@@ -1,0 +1,22 @@
+skill: cohort-retention
+cases:
+  - question: "新用户留存变差了吗？"
+    expected_skill: cohort-retention
+    checks:
+      - 应包含：同期群
+      - 应包含：同龄期对比
+      - 应包含：成熟窗口
+      - 禁止出现：未满期直接比较
+  - question: "哪个渠道用户留存好？"
+    expected_skill: cohort-retention
+    checks:
+      - 应包含：渠道拆分
+      - 应包含：样本量
+      - 应包含：付费留存
+      - 禁止出现：只看次日留存
+  - question: "留存下降影响收入多少？"
+    expected_skill: cohort-retention
+    checks:
+      - 应包含：留存与付费关联
+      - 应包含：假设披露
+      - 禁止出现：编造LTV

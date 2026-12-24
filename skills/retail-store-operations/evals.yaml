@@ -1,0 +1,45 @@
+skill: retail-store-operations
+cases:
+  - question: "门店销售额下滑是客流还是客单问题？"
+    expected_skill: retail-store-operations
+    checks:
+      - 应包含：客流
+      - 应包含：转化率
+      - 应包含：客单价
+      - 应包含：贡献拆解
+      - 禁止出现：忽略同店口径
+      - 禁止出现：编造行业基准数字
+  - question: "库存周转为什么变慢？"
+    expected_skill: retail-store-operations
+    checks:
+      - 应包含：周转天数
+      - 应包含：平均库存
+      - 应包含：销售成本
+      - 应包含：滞销
+      - 禁止出现：库存零售价与成本混算
+      - 禁止出现：编造行业基准数字
+  - question: "缺货对销售影响多大？"
+    expected_skill: retail-store-operations
+    checks:
+      - 应包含：缺货率
+      - 应包含：应售SKU
+      - 应包含：品类销售
+      - 禁止出现：无分母谈缺货
+      - 禁止出现：编造行业基准数字
+  - question: "哪家店坪效最高？"
+    expected_skill: retail-store-operations
+    checks:
+      - 应包含：坪效
+      - 应包含：营业面积
+      - 应包含：销售额
+      - 禁止出现：面积口径不一
+      - 禁止出现：编造行业基准数字
+  - question: "促销后毛利为什么没涨？"
+    expected_skill: retail-store-operations
+    checks:
+      - 应包含：毛利率
+      - 应包含：折扣
+      - 应包含：品类结构
+      - 应包含：销量
+      - 禁止出现：只看销售额不看毛利额
+      - 禁止出现：编造行业基准数字

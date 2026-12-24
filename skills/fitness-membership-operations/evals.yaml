@@ -1,0 +1,47 @@
+skill: fitness-membership-operations
+cases:
+  - question: "会员数为什么没增长？"
+    expected_skill: fitness-membership-operations
+    checks:
+      - 应包含：期初
+      - 应包含：新增
+      - 应包含：续卡
+      - 应包含：流失
+      - 应包含：期末勾稽
+      - 禁止出现：把续卡算新增
+      - 禁止出现：编造行业基准数字
+  - question: "续卡率下降怎么办？"
+    expected_skill: fitness-membership-operations
+    checks:
+      - 应包含：续卡率
+      - 应包含：到期应续
+      - 应包含：到店频次
+      - 应包含：课消
+      - 禁止出现：分母错误
+      - 禁止出现：编造行业基准数字
+  - question: "私教收入涨了是卖得好还是消得快？"
+    expected_skill: fitness-membership-operations
+    checks:
+      - 应包含：售课
+      - 应包含：课消
+      - 应包含：确认收入
+      - 应包含：预收款
+      - 禁止出现：收款与确认收入混淆
+      - 禁止出现：编造行业基准数字
+  - question: "团课要不要加课？"
+    expected_skill: fitness-membership-operations
+    checks:
+      - 应包含：上座率
+      - 应包含：时段
+      - 应包含：爽约
+      - 应包含：教练产能
+      - 禁止出现：用预约冒充上座
+      - 禁止出现：编造行业基准数字
+  - question: "哪家店坪效最好？"
+    expected_skill: fitness-membership-operations
+    checks:
+      - 应包含：坪效
+      - 应包含：确认收入
+      - 应包含：营业面积
+      - 禁止出现：面积口径不一
+      - 禁止出现：编造行业基准数字

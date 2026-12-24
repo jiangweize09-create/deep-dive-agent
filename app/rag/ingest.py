@@ -27,14 +27,28 @@ SKILLS_DIR = settings.root / "skills"
 USER_CORPUS_DIR = settings.root / "data" / "corpus_user"
 
 
-def _corpus_files() -> list[Path]:
-    files: list[Path] = []
+def _corpus_files() -> list[tuple[Path, str, str]]:
+    """返回 (文件路径, source 显示名, id 前缀)。
+
+    技能包 references 用 `<技能包>/<文件名>` 作 source：6 个行业包都有 `metrics.md`，
+    只用文件名会让来源撞车、引用分不清是哪套口径。
+    """
+    files: list[tuple[Path, str, str]] = []
     if CORPUS_DIR.exists():
-        files += sorted(CORPUS_DIR.glob("*.md"))
+        for p in sorted(CORPUS_DIR.glob("*.md")):
+            files.append((p, p.name, p.stem))
     if SKILLS_DIR.exists():
-        files += sorted(SKILLS_DIR.glob("*/references/*.md"))
-    files += sorted(USER_CORPUS_DIR.glob("*.md"))
+        for p in sorted(SKILLS_DIR.glob("*/references/*.md")):
+            pack = p.parent.parent.name
+            files.append((p, f"{pack}/{p.name}", f"{pack}/{p.stem}"))
+    for p in sorted(USER_CORPUS_DIR.glob("*.md")):
+        files.append((p, p.name, p.stem))
     return files
+
+
+def _corpus_files_legacy() -> list[Path]:
+    """仅路径列表（向后兼容外部调用）。"""
+    return [p for p, _src, _id in _corpus_files()]
 
 
 def _split_sections(text: str) -> list[tuple[str, str]]:
@@ -88,15 +102,14 @@ def _chunk(text: str, size: int, overlap: int) -> list[str]:
 def build_corpus() -> list[dict]:
     """读取技能包 references/、遗留 corpus/ 与用户语料 data/corpus_user/ 的全部 Markdown，产出 chunk 列表。"""
     chunks: list[dict] = []
-    files = _corpus_files()
-    for path in files:
+    for path, source, id_prefix in _corpus_files():
         text = path.read_text(encoding="utf-8")
         for sec_title, body in _split_sections(text):
             for i, piece in enumerate(_chunk(body, settings.rag_chunk_size,
                                              settings.rag_chunk_overlap)):
                 chunks.append({
-                    "id": f"{path.stem}:{len(chunks) % 10000}.{i}",
-                    "source": path.name,
+                    "id": f"{id_prefix}:{len(chunks) % 100000}.{i}",
+                    "source": source,
                     "title": sec_title,
                     "text": piece,
                 })

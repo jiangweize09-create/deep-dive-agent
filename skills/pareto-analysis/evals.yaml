@@ -1,0 +1,23 @@
+skill: pareto-analysis
+cases:
+  - question: "长尾商品该不该砍？"
+    expected_skill: pareto-analysis
+    checks:
+      - 应包含：累计贡献
+      - 应包含：毛利
+      - 应包含：关联购买
+      - 禁止出现：只看销售额
+  - question: "头部客户集中度风险多大？"
+    expected_skill: pareto-analysis
+    checks:
+      - 应包含：累计占比
+      - 应包含：客户数
+      - 应包含：流失影响
+      - 禁止出现：编造基准
+  - question: "门店贡献怎么分层？"
+    expected_skill: pareto-analysis
+    checks:
+      - 应包含：排序
+      - 应包含：累计曲线
+      - 应包含：分层特征
+      - 禁止出现：小样本排名

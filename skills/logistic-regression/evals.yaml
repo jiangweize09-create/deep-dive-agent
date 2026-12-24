@@ -1,0 +1,23 @@
+skill: logistic-regression
+cases:
+  - question: "流失概率怎么预测？"
+    expected_skill: logistic-regression
+    checks:
+      - 应包含：标签定义
+      - 应包含：特征穿越
+      - 应包含：AUC
+      - 应包含：校准
+      - 禁止出现：只报准确率
+  - question: "哪些因素影响转化？"
+    expected_skill: logistic-regression
+    checks:
+      - 应包含：系数方向
+      - 应包含：优势比
+      - 应包含：关联边界
+      - 禁止出现：因果断言
+  - question: "阈值定多少合适？"
+    expected_skill: logistic-regression
+    checks:
+      - 应包含：精确率召回率
+      - 应包含：业务成本
+      - 禁止出现：拍脑袋定阈值

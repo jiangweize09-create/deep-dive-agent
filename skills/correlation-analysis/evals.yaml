@@ -1,0 +1,23 @@
+skill: correlation-analysis
+cases:
+  - question: "投入和销售相关吗？"
+    expected_skill: correlation-analysis
+    checks:
+      - 应包含：散点图
+      - 应包含：相关系数
+      - 应包含：样本量
+      - 应包含：混杂
+      - 禁止出现：相关当因果
+  - question: "价格和销量负相关说明降价有用？"
+    expected_skill: correlation-analysis
+    checks:
+      - 应包含：分层分析
+      - 应包含：促销混杂
+      - 应包含：实验建议
+      - 禁止出现：直接建议降价
+  - question: "两个指标一起涨是什么关系？"
+    expected_skill: correlation-analysis
+    checks:
+      - 应包含：共同趋势检查
+      - 应包含：差分或分层
+      - 禁止出现：忽略季节性

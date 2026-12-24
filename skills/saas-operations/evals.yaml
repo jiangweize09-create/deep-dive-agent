@@ -1,0 +1,47 @@
+skill: saas-operations
+cases:
+  - question: "新增涨了为什么收入没涨？"
+    expected_skill: saas-operations
+    checks:
+      - 应包含：新增
+      - 应包含：激活
+      - 应包含：留存
+      - 应包含：付费转化
+      - 应包含：ARPPU
+      - 禁止出现：观察期未成熟
+      - 禁止出现：编造行业基准数字
+  - question: "哪个渠道用户质量最好？"
+    expected_skill: saas-operations
+    checks:
+      - 应包含：CAC
+      - 应包含：留存
+      - 应包含：付费转化
+      - 应包含：LTV
+      - 禁止出现：只看CAC
+      - 禁止出现：编造行业基准数字
+  - question: "30日留存真的下降了吗？"
+    expected_skill: saas-operations
+    checks:
+      - 应包含：同期群
+      - 应包含：成熟窗口
+      - 应包含：渠道结构
+      - 禁止出现：未满30天纳入计算
+      - 禁止出现：编造行业基准数字
+  - question: "LTV/CAC健康吗？"
+    expected_skill: saas-operations
+    checks:
+      - 应包含：LTV
+      - 应包含：毛利
+      - 应包含：CAC
+      - 应包含：回收期
+      - 应包含：假设披露
+      - 禁止出现：收入LTV冒充毛利LTV
+      - 禁止出现：编造行业基准数字
+  - question: "流失率上升怎么办？"
+    expected_skill: saas-operations
+    checks:
+      - 应包含：流失定义
+      - 应包含：收入留存
+      - 应包含：客户分层
+      - 禁止出现：活跃流失与订阅流失混淆
+      - 禁止出现：编造行业基准数字

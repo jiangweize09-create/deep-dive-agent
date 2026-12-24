@@ -1,0 +1,23 @@
+skill: porter-five-forces
+cases:
+  - question: "行业利润为什么薄？"
+    expected_skill: porter-five-forces
+    checks:
+      - 应包含：五力证据
+      - 应包含：定价权
+      - 应包含：成本传导
+      - 禁止出现：空泛判断
+  - question: "供应商议价强吗？"
+    expected_skill: porter-five-forces
+    checks:
+      - 应包含：集中度
+      - 应包含：替代来源
+      - 应包含：切换成本
+      - 禁止出现：编造市场份额
+  - question: "新进入者威胁多大？"
+    expected_skill: porter-five-forces
+    checks:
+      - 应包含：进入壁垒
+      - 应包含：规模经济
+      - 应包含：渠道
+      - 禁止出现：无证据断言

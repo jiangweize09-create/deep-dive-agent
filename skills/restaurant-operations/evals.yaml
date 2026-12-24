@@ -1,0 +1,49 @@
+skill: restaurant-operations
+cases:
+  - question: "本月净利润为什么比上月少？"
+    expected_skill: restaurant-operations
+    checks:
+      - 应包含：净利润
+      - 应包含：利润桥
+      - 应包含：收入
+      - 应包含：食材
+      - 应包含：人工
+      - 应包含：房租
+      - 应包含：佣金
+      - 禁止出现：口径未确认就下结论
+      - 禁止出现：编造行业基准数字
+  - question: "毛利率下降是食材涨价吗？"
+    expected_skill: restaurant-operations
+    checks:
+      - 应包含：毛利率
+      - 应包含：食材成本率
+      - 应包含：售价
+      - 应包含：菜品结构
+      - 禁止出现：把采购额当耗用额
+      - 禁止出现：编造行业基准数字
+  - question: "外卖占比上升对利润有什么影响？"
+    expected_skill: restaurant-operations
+    checks:
+      - 应包含：外卖占比
+      - 应包含：平台佣金率
+      - 应包含：渠道毛利
+      - 禁止出现：用订单占比代替销售额占比
+      - 禁止出现：编造行业基准数字
+  - question: "哪家门店最赚钱？"
+    expected_skill: restaurant-operations
+    checks:
+      - 应包含：净利润
+      - 应包含：净利率
+      - 应包含：费用摊派
+      - 应包含：门店范围
+      - 禁止出现：费用口径不一直接排名
+      - 禁止出现：编造行业基准数字
+  - question: "翻台率提高了为什么利润没涨？"
+    expected_skill: restaurant-operations
+    checks:
+      - 应包含：翻台率
+      - 应包含：客单价
+      - 应包含：折扣
+      - 应包含：成本率
+      - 禁止出现：翻台分母未说明
+      - 禁止出现：编造行业基准数字

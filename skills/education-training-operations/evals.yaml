@@ -1,0 +1,47 @@
+skill: education-training-operations
+cases:
+  - question: "招生涨了为什么收入没涨？"
+    expected_skill: education-training-operations
+    checks:
+      - 应包含：招生
+      - 应包含：客单价
+      - 应包含：课消
+      - 应包含：确认收入
+      - 应包含：预收款
+      - 禁止出现：把收款当收入
+      - 禁止出现：编造行业基准数字
+  - question: "续费率为什么下降？"
+    expected_skill: education-training-operations
+    checks:
+      - 应包含：续费率
+      - 应包含：到期应续
+      - 应包含：课消
+      - 应包含：退费
+      - 禁止出现：分母用全部在读
+      - 禁止出现：编造行业基准数字
+  - question: "哪个渠道获客最划算？"
+    expected_skill: education-training-operations
+    checks:
+      - 应包含：CAC
+      - 应包含：线索转化
+      - 应包含：退费
+      - 应包含：续费
+      - 禁止出现：只看广告费
+      - 禁止出现：编造行业基准数字
+  - question: "教师很忙但满班率低说明什么？"
+    expected_skill: education-training-operations
+    checks:
+      - 应包含：教师利用率
+      - 应包含：满班率
+      - 应包含：班型
+      - 应包含：排课
+      - 禁止出现：工时口径未说明
+      - 禁止出现：编造行业基准数字
+  - question: "退费风险有多大？"
+    expected_skill: education-training-operations
+    checks:
+      - 应包含：退费率
+      - 应包含：预收款余额
+      - 应包含：退费原因
+      - 禁止出现：人数金额口径混用
+      - 禁止出现：编造行业基准数字

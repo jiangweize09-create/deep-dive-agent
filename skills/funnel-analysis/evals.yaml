@@ -1,0 +1,21 @@
+skill: funnel-analysis
+cases:
+  - question: "支付环节流失严重吗？"
+    expected_skill: funnel-analysis
+    checks:
+      - 应包含：步间转化率
+      - 应包含：人数
+      - 应包含：分群对比
+      - 禁止出现：口径不一致
+  - question: "新用户漏斗哪里最差？"
+    expected_skill: funnel-analysis
+    checks:
+      - 应包含：新老客拆分
+      - 应包含：最大流失步
+      - 禁止出现：只看整体转化率
+  - question: "优化加购能带来多少订单？"
+    expected_skill: funnel-analysis
+    checks:
+      - 应包含：假设说明
+      - 应包含：敏感性估算
+      - 禁止出现：把估算当承诺

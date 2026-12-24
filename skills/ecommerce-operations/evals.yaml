@@ -1,0 +1,47 @@
+skill: ecommerce-operations
+cases:
+  - question: "这个月GMV跌了，是流量还是转化的问题？"
+    expected_skill: ecommerce-operations
+    checks:
+      - 应包含：GMV
+      - 应包含：访客
+      - 应包含：转化率
+      - 应包含：客单价
+      - 应包含：乘法拆解
+      - 禁止出现：编造渠道数据
+      - 禁止出现：编造行业基准数字
+  - question: "哪个渠道退款最严重？"
+    expected_skill: ecommerce-operations
+    checks:
+      - 应包含：退款率
+      - 应包含：退款金额
+      - 应包含：渠道
+      - 应包含：口径说明
+      - 禁止出现：只看退款金额不看分母
+      - 禁止出现：编造行业基准数字
+  - question: "客单价为什么涨了？"
+    expected_skill: ecommerce-operations
+    checks:
+      - 应包含：客单价
+      - 应包含：品类结构
+      - 应包含：价格带
+      - 应包含：订单数
+      - 禁止出现：未说明客单分母
+      - 禁止出现：编造行业基准数字
+  - question: "新客和老客谁贡献了增长？"
+    expected_skill: ecommerce-operations
+    checks:
+      - 应包含：新老客
+      - 应包含：复购率
+      - 应包含：贡献拆解
+      - 禁止出现：复购窗口未定义
+      - 禁止出现：编造行业基准数字
+  - question: "大促期间转化率真的提升了吗？"
+    expected_skill: ecommerce-operations
+    checks:
+      - 应包含：转化率
+      - 应包含：访客
+      - 应包含：时间窗
+      - 应包含：大促节点
+      - 禁止出现：跨期口径不一致
+      - 禁止出现：编造行业基准数字
