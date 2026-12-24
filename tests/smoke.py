@@ -1469,6 +1469,25 @@ def test_with_current_system():
     print("[OK] 同会话切技能：旧技能系统提示被当前路由提示替换")
 
 
+def test_graph_cache_key():
+    """图缓存键：未就绪方法包/提示、checkpointer 实例都进键；api_key 不落原文。"""
+    from app.agent.graph import get_checkpointer, graph_cache_key
+    from app.skills.router import route_skills
+
+    base = route_skills("GMV 跌了怎么分析")
+    un = route_skills("做个回归分析，看看广告投入对销售额的影响")
+    ck = get_checkpointer()
+    k1 = graph_cache_key("http://x", "sk-secret-123", "m", None, base, ck)
+    assert "sk-secret-123" not in k1, "api_key 原文不应出现在缓存键"
+    same = graph_cache_key("http://x", "sk-secret-123", "m", None, route_skills("GMV 跌了怎么分析"), ck)
+    assert k1 == same, "相同路由应命中同一缓存键"
+    k_un = graph_cache_key("http://x", "sk-secret-123", "m", None, un, ck)
+    assert k_un != k1, "未就绪方法/提示不同的路由不能共用缓存键"
+    assert graph_cache_key("http://x", "sk-secret-123", "m", None, base, object()) != k1, \
+        "checkpointer 实例应进缓存键"
+    print("[OK] 图缓存键：路由 + 未就绪包/提示 + checkpointer 入键，api_key 仅指纹")
+
+
 def test_task_credentials_not_stored():
     """任务页凭证：创建/恢复可带 LLM 凭证在内存使用，但不落库、不回显、不进路由快照。"""
     import time
@@ -1512,6 +1531,60 @@ def test_task_credentials_not_stored():
         trace.DB_PATH, store.DB_PATH = old_trace, old_store
         tmp.unlink(missing_ok=True)
     print("[OK] 任务凭证：仅在内存传给后台运行，不落库/不回显/不进快照")
+
+
+def test_chat_task_cancel():
+    """聊天流任务注册进运行表：cancel 接口能中断正在跑的聊天流，且不再输出 final。"""
+    import asyncio
+    import json
+
+    import app.main as m
+    from app.config import settings
+    from app.observability import trace
+    from app.runtime import store
+
+    old_trace, old_store, old_demo = trace.DB_PATH, store.DB_PATH, m.run_demo
+    old_env = (settings.env_base_url, settings.env_api_key, settings.env_model)
+    settings.env_base_url = settings.env_api_key = settings.env_model = ""   # 强制演示模式，避免走 .env live
+    tmp = settings.root / "data" / "tmp" / "cancel_smoke.db"
+
+    async def slow_demo(_msg):
+        yield {"type": "thinking", "text": "慢任务开始"}
+        await asyncio.sleep(2.0)
+        yield {"type": "final", "markdown": "迟到的答案"}
+        yield {"type": "done", "usage": {}, "ms": 2000}
+
+    async def _run():
+        req = m.ChatRequest(message="慢任务", session_id="s_cancel")
+        resp = await m.chat(req)                 # 直接拿 StreamingResponse，绕过客户端的整包缓冲
+        ait = resp.body_iterator
+        first = await ait.__anext__()
+        ev = json.loads(first[len("data:"):].strip())
+        assert ev["type"] == "task", f"首条应为 task 事件：{ev}"
+        tid = ev["task_id"]
+        assert tid in m._running, "聊天流任务应注册进运行表"
+        rc = await m.task_cancel(tid)
+        assert rc["task"]["status"] == "cancelled", rc
+        rest = [chunk async for chunk in ait]
+        assert all("迟到的答案" not in str(c) for c in rest), "取消后不应继续输出 final"
+        return tid
+
+    try:
+        tmp.parent.mkdir(parents=True, exist_ok=True)
+        tmp.unlink(missing_ok=True)
+        trace.DB_PATH = tmp
+        store.DB_PATH = tmp
+        store.init_db()
+        m.run_demo = slow_demo
+        tid = asyncio.run(asyncio.wait_for(_run(), timeout=8))
+        assert tid not in m._running, "取消后运行表应清理"
+        assert store.get_task(tid)["status"] == "cancelled"
+    finally:
+        m.run_demo = old_demo
+        settings.env_base_url, settings.env_api_key, settings.env_model = old_env
+        trace.DB_PATH, store.DB_PATH = old_trace, old_store
+        tmp.unlink(missing_ok=True)
+    print("[OK] 聊天任务取消：流内任务注册运行表，cancel 中断输出且不泄漏 final")
 
 
 if __name__ == "__main__":
@@ -1589,5 +1662,7 @@ if __name__ == "__main__":
     test_trace_and_task_store()
     test_resume_guards()
     test_with_current_system()
+    test_graph_cache_key()
     test_task_credentials_not_stored()
+    test_chat_task_cancel()
     print("\n全部冒烟测试通过 ✔")

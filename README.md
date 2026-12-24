@@ -404,7 +404,7 @@ deep-dive-agent/  # 仓库名与本地目录同名
 │   └── src/pages/         # Chat · Tasks(任务时间线) · Dashboard · Data · ArtifactsPage · Settings（个性化/工具/技能包/LLM/使用统计）
 ├── frontend/              # dist/（React 构建产物，唯一入口）
 │   └── vendor/            # echarts.min.js（报告 HTML 内嵌用）
-├── tests/smoke.py         # 冒烟自测 42 项（纯本地可重复运行，CI 确定性回归门禁）
+├── tests/smoke.py         # 冒烟自测 47 项（纯本地可重复运行，CI 确定性回归门禁）
 ├── docs/                  # 演示脚本 · 产品截图 · 评测报告留档（eval-reports/）
 ├── .github/workflows/smoke.yml   # CI：后端冒烟 + 前端 typecheck/build
 ├── SECURITY.md            # 安全边界与部署须知（部署前必读）

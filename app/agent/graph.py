@@ -283,20 +283,32 @@ def with_current_system(msgs, system_prompt: str):
     return [SystemMessage(content=system_prompt)] + list(msgs)
 
 
+def graph_cache_key(base_url: str, api_key: str, model: str, allow: list[str] | None,
+                    routing: dict | None, checkpointer) -> str:
+    """图缓存键：影响编译结果的所有维度都必须进键。
+
+    - api_key 只取哈希指纹（不泄漏原文）；
+    - 路由：行业包、方法包、两层工具并集；
+    - 未就绪方法包及其提示（同行业同方法但命中不同 needs_* 包时系统提示不同，不能共用缓存）；
+    - checkpointer 实例：测试/启动先后换了 saver 时不能命中绑着旧 saver 的图。
+    """
+    fp = hashlib.sha256(api_key.encode()).hexdigest()[:8]
+    allow_key = ",".join(sorted(allow)) if allow else "*"
+    r = routing or {}
+    route_key = "|".join([
+        str(r.get("industry_id") or "-"),
+        ",".join(r.get("method_ids") or []),
+        ",".join(r.get("delegate_tools") or []),
+        ",".join(r.get("sql_tools") or []),
+    ]) if routing is not None else "-"
+    unavail = ",".join(sorted(u.get("id", "") for u in (r.get("unavailable_methods") or [])))
+    note_hash = hashlib.sha256((r.get("unavailable_note") or "").encode()).hexdigest()[:8] if routing else "-"
+    return f"{base_url}|{model}|{fp}|{allow_key}|{route_key}|{unavail}|{note_hash}|{id(checkpointer)}"
+
+
 def get_graph(base_url: str, api_key: str, model: str, allow: list[str] | None = None,
               routing: dict | None = None):
-    # key 只取哈希指纹，避免把长度/后缀泄漏进缓存键与日志
-    fp = hashlib.sha256(api_key.encode()).hexdigest()[:8]
-    # 工具白名单必须进缓存键：否则勾掉某个工具后仍命中旧图，开关看起来没生效
-    allow_key = ",".join(sorted(allow)) if allow else "*"
-    # 技能路由（行业包 + 方法包 + 两层工具并集）同进缓存键
-    route_key = "|".join([
-        str((routing or {}).get("industry_id") or "-"),
-        ",".join((routing or {}).get("method_ids") or []),
-        ",".join((routing or {}).get("delegate_tools") or []),
-        ",".join((routing or {}).get("sql_tools") or []),
-    ]) if routing is not None else "-"
-    key = f"{base_url}|{model}|{fp}|{allow_key}|{route_key}"
+    key = graph_cache_key(base_url, api_key, model, allow, routing, get_checkpointer())
     if key not in _graph_cache:
         _graph_cache[key] = build_graph(base_url, api_key, model, allow, routing)
     return _graph_cache[key]

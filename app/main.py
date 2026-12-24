@@ -503,6 +503,7 @@ async def chat(req: ChatRequest):
                 q.put_nowait(None)
 
         t = asyncio.create_task(runner())
+        _running[task_id] = t   # 注册进运行表：/api/tasks/{id}/cancel 才能取消聊天流里的任务
         try:
             while True:
                 ev = await q.get()
@@ -510,6 +511,8 @@ async def chat(req: ChatRequest):
                     break
                 yield _sse(ev)
         finally:
+            if _running.get(task_id) is t:
+                _running.pop(task_id, None)
             if not t.done():
                 t.cancel()
 

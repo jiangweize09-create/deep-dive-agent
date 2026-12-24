@@ -20,6 +20,23 @@ Deep Dive 是单机/单租户定位的演示与学习项目，**当前版本没�
 - 上传文件会落盘到项目 `data/` 目录
 - 如需公网或多用户使用，请先自行加装反向代理 + 认证层（相关能力在路线图中）
 
+## 新增面（技能包 / 任务运行时 / 凭证）
+
+- **技能包不是权限边界**：`skills/<id>/SKILL.md` 的 `delegate_tools` / `sql_tools` 只控制每轮装配哪些工具，
+  防止技能越界使用未声明能力；SQL 的只读 / PII / LIMIT / 白名单仍由 `app/guardrails` 护栏强制。
+  `GET /api/skills` 会暴露 `load_error`（frontmatter 校验失败原因），不含绝对路径。
+- **任务接口无鉴权**：`/api/tasks` 列表、详情、事件流（`/api/tasks/{id}/events`）会返回任务目标、
+  工具调用参数/结果摘要与最终回答；`cancel` / `resume` 可改变任务状态。
+  `resume` 对待审批任务必须显式提供 `plan_answer` / `clarify_answer` / `message`（空恢复 400，不自动批准）；
+  `failed` 任务重试会换新 thread 重跑（旧 thread 废弃）；`cancelled` 不可恢复。
+- **LLM 凭证**：`/api/chat`、`POST /api/tasks`、`POST /api/tasks/{id}/resume` 接受请求体里的
+  `base_url` / `model` / `api_key`；这些字段**只在本次执行的内存中使用，不写库、不进 trace、不进 route 快照**。
+  但它们会让服务端向调用方指定的 `base_url` 发起请求（与既有 SSRF 面相同）；多用户/公网场景请只用 `.env`。
+- **本地状态**：`data/tasks.db` 保存任务与事件 trace、`data/checkpoints.db` 保存会话记忆，均在 `.gitignore` 中；
+  共享机器上请按需清理 `data/`。
+- **未接入能力**：MCP 连接层与 `run_python` 沙箱尚未上线，对应技能包标记 `needs_connection` / `needs_runtime`，
+  不会静默执行。
+
 ## 报告安全问题
 
 请使用 GitHub 仓库的 **Security → Report a vulnerability**（私有漏洞报告）私下提交，
