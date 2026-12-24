@@ -135,19 +135,34 @@ def get_checkpointer():
 _graph_cache: dict = {}
 
 
-def build_graph(base_url: str, api_key: str, model: str, allow: list[str] | None = None):
+def build_graph(base_url: str, api_key: str, model: str, allow: list[str] | None = None,
+                skill: str | None = None):
     from .llm import ReasoningChatOpenAI as ChatOpenAI
+    from ..skills.registry import get_skill, prompt_index, skill_block
 
     llm = ChatOpenAI(base_url=base_url, api_key=api_key, model=model, temperature=0, timeout=120)
+    sk = get_skill(skill) if skill else None
+    # 控制面工具始终可用（计划审批 / 长期偏好）；业务工具按技能白名单收紧
+    business = make_delegate_tools(base_url, api_key, model, allow)
+    if sk is not None:
+        allowed = set(sk["tools"])
+        business = [t for t in business if t.name in allowed]
     # 控制面工具：propose_plan（计划审批 HITL）+ save_memory（长期偏好写入）
-    tools = [_make_propose_plan(), make_save_memory_tool()] + \
-        make_delegate_tools(base_url, api_key, model, allow)
+    tools = [_make_propose_plan(), make_save_memory_tool()] + business
     llm_tools = llm.bind_tools(tools)
+
+    # 系统提示 = 基础纪律 + 技能包索引（渐进披露第一层）+ 命中技能的步骤块（第二层）
+    system_prompt = ROUTER_PROMPT
+    index = prompt_index()
+    if index:
+        system_prompt += "\n\n" + index
+    if sk is not None:
+        system_prompt += "\n\n" + skill_block(sk)
 
     async def agent_node(state: AgentState):
         msgs = state["messages"]
         if not (msgs and getattr(msgs[0], "type", "") == "system"):
-            msgs = [SystemMessage(content=ROUTER_PROMPT)] + list(msgs)
+            msgs = [SystemMessage(content=system_prompt)] + list(msgs)
         # 附件上下文 + 用户偏好记忆：紧跟系统头注入（轻量指引，不占数据面上下文）
         note = (state.get("attachment_note") or "").strip()
         mem = (state.get("memory_note") or "").strip()
@@ -207,14 +222,17 @@ def build_graph(base_url: str, api_key: str, model: str, allow: list[str] | None
     return g.compile(checkpointer=get_checkpointer())
 
 
-def get_graph(base_url: str, api_key: str, model: str, allow: list[str] | None = None):
+def get_graph(base_url: str, api_key: str, model: str, allow: list[str] | None = None,
+              skill: str | None = None):
     # key 只取哈希指纹，避免把长度/后缀泄漏进缓存键与日志
     fp = hashlib.sha256(api_key.encode()).hexdigest()[:8]
     # 工具白名单必须进缓存键：否则勾掉某个工具后仍命中旧图，开关看起来没生效
     allow_key = ",".join(sorted(allow)) if allow else "*"
-    key = f"{base_url}|{model}|{fp}|{allow_key}"
+    # 技能包同样进缓存键：不同技能装配的工具与提示词不同
+    skill_key = skill or "-"
+    key = f"{base_url}|{model}|{fp}|{allow_key}|{skill_key}"
     if key not in _graph_cache:
-        _graph_cache[key] = build_graph(base_url, api_key, model, allow)
+        _graph_cache[key] = build_graph(base_url, api_key, model, allow, skill)
     return _graph_cache[key]
 
 

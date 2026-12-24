@@ -35,10 +35,15 @@ export type Ev =
   | { type: "clarify"; term: string; question: string; options?: ClarifyOption[] }
   | { type: "plan"; term: string; question: string; steps?: PlanStep[]; note?: string }
   | ({ type: "artifact" } & Artifact)
-  | { type: "done"; usage?: Usage; ms?: number };
+  | { type: "done"; usage?: Usage; ms?: number }
+  | { type: "task"; task_id?: string; skill?: string | null };
 
 export type Msg = {
   role: "user" | "assistant";
+  /** 本轮关联任务 id（服务端 tasks 表），断线/时间线关联用 */
+  taskId?: string;
+  /** 本轮命中的技能包名（服务端返回，可为空） */
+  skillName?: string | null;
   /** 用户消息正文 */
   text?: string;
   /** 发送时间戳（撤回/复制操作条上显示） */

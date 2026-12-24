@@ -5,13 +5,15 @@ import ChatPage from "./pages/ChatPage";
 import DashboardPage from "./pages/DashboardPage";
 import DataPage from "./pages/DataPage";
 import ArtifactsPage from "./pages/ArtifactsPage";
+import TasksPage from "./pages/TasksPage";
 import SettingsPage from "./pages/SettingsPage";
 import { useChat } from "./hooks/useChat";
 
-export type PageKey = "chat" | "dashboard" | "data" | "reports" | "settings";
+export type PageKey = "chat" | "tasks" | "dashboard" | "data" | "reports" | "settings";
 
 const PAGE_TITLES: Record<PageKey, string> = {
   chat: "Deep Dive · AI 数据助理",
+  tasks: "任务",
   dashboard: "销售运营看板",
   data: "数据",
   reports: "报告中心",
@@ -19,7 +21,7 @@ const PAGE_TITLES: Record<PageKey, string> = {
 };
 
 const LS_THEME = "xihuang_theme_v1";
-const PAGES: PageKey[] = ["chat", "dashboard", "data", "reports", "settings"];
+const PAGES: PageKey[] = ["chat", "tasks", "dashboard", "data", "reports", "settings"];
 
 function initialPage(): PageKey {
   const h = location.hash.replace("#", "");
@@ -75,7 +77,7 @@ export default function App() {
   };
 
   // 顶栏标题：设置模式带子页名；聊天会话显示会话标题（即第一句问题）
-  const SETTINGS_TAB_LABEL = { memory: "个性化", tools: "工具", llm: "LLM 配置", usage: "使用统计" } as const;
+  const SETTINGS_TAB_LABEL = { memory: "个性化", tools: "工具", skills: "技能包", llm: "LLM 配置", usage: "使用统计" } as const;
   const topbarTitle =
     page === "settings"
       ? `设置 · ${SETTINGS_TAB_LABEL[settingsTab]}`
@@ -112,6 +114,7 @@ export default function App() {
           title={topbarTitle}
         />
         <ChatPage active={page === "chat"} chat={chat} />
+        <TasksPage active={page === "tasks"} />
         <DashboardPage active={page === "dashboard"} />
         <DataPage active={page === "data"} onAsk={ask} />
         <ArtifactsPage

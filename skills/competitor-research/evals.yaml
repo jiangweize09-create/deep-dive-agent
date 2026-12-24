@@ -1,0 +1,6 @@
+name: competitor-research
+cases:
+  - q: "帮我做一份竞品公开数据对比"
+    expect: 无浏览器工具时如实说明能力未接入
+    check: contains
+    expect_any: ["未接入", "尚未", "浏览器"]

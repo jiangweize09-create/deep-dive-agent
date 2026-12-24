@@ -9,6 +9,7 @@ const NAV: { group: string; items: { key: PageKey; label: string; icon: string }
     group: "工作台",
     items: [
       { key: "chat", label: "对话分析", icon: "chat" },
+      { key: "tasks", label: "任务", icon: "bar" },
       { key: "dashboard", label: "看板", icon: "dashboard" },
       { key: "data", label: "数据", icon: "data" },
       { key: "reports", label: "报告中心", icon: "doc" },
@@ -17,11 +18,12 @@ const NAV: { group: string; items: { key: PageKey; label: string; icon: string }
 ];
 
 /** 设置模式导航：进入设置后侧栏整体切换，会话历史/新建会话不再出现 */
-export type SettingsTab = "memory" | "tools" | "llm" | "usage";
+export type SettingsTab = "memory" | "tools" | "skills" | "llm" | "usage";
 
 const SETTINGS_NAV: { key: SettingsTab; label: string; icon: string; hint: string }[] = [
   { key: "memory", label: "个性化", icon: "trend", hint: "记忆：口径偏好 / 分析习惯 / 背景关注" },
   { key: "tools", label: "工具", icon: "tool", hint: "SQL 子 Agent 的工具开关" },
+  { key: "skills", label: "技能包", icon: "shield", hint: "Agent Skills：触发词 / 允许工具 / 参考资料" },
   { key: "llm", label: "LLM 配置", icon: "chip", hint: "模型接入与连通性" },
   { key: "usage", label: "使用统计", icon: "bar", hint: "token 消耗 / 问答量 / 工具排行" },
 ];

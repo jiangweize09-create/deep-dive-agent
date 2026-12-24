@@ -21,5 +21,25 @@ jobs:
         run: pip install -r requirements.txt
       - name: 生成演示数据
         run: python -m app.seed_data
-      - name: 冒烟自测（35 项）
+      - name: 确定性回归门禁（冒烟 + 检索评测子集）
         run: python tests/smoke.py
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: 安装前端依赖
+        run: npm ci
+      - name: 类型检查
+        run: npm run typecheck
+      - name: 生产构建
+        run: npm run build

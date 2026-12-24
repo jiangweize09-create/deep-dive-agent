@@ -57,13 +57,16 @@ GLM / Moonshot / OpenAI），或 `.env` 配 `XIHUANG_LLM_*`。API Key 存于浏�
 
 ## ✨ 核心特性
 
-- **护栏硬校验**：全部 SQL 过 sqlglot AST 九项检查（只读 / 数据源白名单 / 表字段白名单 /
-  PII 拦截 / join 键校验 / 口径强制过滤 / 强制 LIMIT）——模型写不出能作恶的 SQL
+- **护栏硬校验**：全部 SQL 过 sqlglot AST 检查（只读 / 数据源白名单 / 表字段白名单 /
+  PII 拦截 / join 键校验 / 口径强制过滤 / 强制 LIMIT）—— 越界 SQL 在校验层被拦截，
+  拦截范围以 `tests/smoke.py` 的护栏用例为准，不宣称能穷尽所有绕过写法
 - **确定性洞察**：趋势 / 环比 / z-score 异常 / 集中度全部代码计算，日期解析、维度值采样同理
   ——模型只组织语言，从头到尾不产生一个数字
-- **方法论技能库**：10 个分析技能（SWOT / 波士顿矩阵 / 波特五力 / RFM / GMV 下滑归因 /
-  大促复盘…），命中即按 SOP 取数执行；用户丢一个 md 进语料目录就能自定义技能
-- **评测全绿**：46 条 Golden Set 确定性评测（判定全规则，不依赖 LLM Judge）+ 35 项冒烟自测
+- **Agent Skills 技能包**：`skills/<name>/SKILL.md` 目录即技能（5 个技能、11 篇参考资料），
+  frontmatter 声明触发词与允许工具；命中后按技能步骤执行、只装配声明白名单内的业务工具，
+  `references/` 即 RAG 语料（渐进披露：描述进上下文，正文命中才加载）
+- **评测可复现**：46 条 Golden Set（判定规则确定性，不依赖 LLM Judge；未配模型时只跑
+  retrieval 类子集，其余需配置模型手动跑，报告落 `docs/eval-reports/`）+ 冒烟自测（CI 全跑）
 - **双 HITL 缰绳**：口径澄清 + 执行计划审批（全部 interrupt/resume，服务端判定不靠 prompt）
 - **过程全直播**：SSE token 级流式——思考链 / 工具调用 / 子 Agent 实时思考全程可见
 
@@ -73,8 +76,8 @@ GLM / Moonshot / OpenAI），或 `.env` 配 `XIHUANG_LLM_*`。API Key 存于浏�
 |---|---|---|---|
 | 数字可信 | ❌ 模型自由发挥，可编造 | ✅ 走建模查询 | ✅ 护栏 + 确定性计算，模型不产生数字 |
 | 口径治理 | ❌ 无 | ✅ 完整语义层 | ✅ 语义层 YAML 即护栏白名单（唯一来源） |
-| 部署形态 | ✅ 轻 | ❌ 多服务 + 中央库 | ✅ 单文件零配置，Docker 可选 |
-| 可验证性 | ❌ 无评测 | ⚠️ 少 | ✅ 46 条确定性评测 + 35 项冒烟 |
+| 部署形态 | ✅ 轻 | ❌ 多服务 + 中央库 | ✅ 本地单进程零配置，Docker 可选 |
+| 可验证性 | ❌ 无评测 | ⚠️ 少 | ✅ 46 条 Golden Set 评测 + CI 确定性回归 |
 | 上手成本 | 低 | 高（建模/角色/审批流） | 低（一条命令起，`run.py` 即开发即演示） |
 
 ## 🙋 什么人别用我（诚实边界）
@@ -108,7 +111,7 @@ GLM / Moonshot / OpenAI），或 `.env` 配 `XIHUANG_LLM_*`。API Key 存于浏�
 - [x] **data_coverage 按需工具**（各表覆盖时间范围，0 行时按需调用替代复查三连）
 - [x] **看板增强**（自定义起止日期 · 数据源删除 · 报告删除 · 图例修复）
 - [x] **设置中心**（记忆/工具/LLM 三合一收进齿轮 · 主侧栏只留工作台 · 会话历史扩容）
-- [x] **方法论技能库 1.0**（10 技能：SWOT / 波士顿矩阵 / 波特五力 / RFM + 6 分析 SOP，frontmatter 标准化）
+- [x] **Agent Skills 技能包**（`skills/` 目录：ecommerce-metrics / anomaly-attribution / ab-test-review / strategy-frameworks / competitor-research，11 篇 references 入同一 RAG 索引，技能自带 evals.yaml）
 - [x] **Docker 一键部署**（Dockerfile + compose · uvicorn 0.0.0.0 联机 · data/ 卷挂载）
 - [ ] 技能管理页（技能列表 / 启停 / 导入校验）
 - [ ] ARIMA 时序预测工具（statsmodels 内置确定性预测）
@@ -284,9 +287,11 @@ python -m app.gen_samples
 两路 top-20 用 **RRF** 融合取 top-5。embedding 双通道：配置 `XIHUANG_RAG_EMBEDDING_*`
 走 OpenAI 兼容 /embeddings，否则本地确定性哈希（256 维）零配置可用。
 
-技能包格式：一个技能 = 一个 md（内置放 `app/rag/corpus/`，用户上传入 `data/corpus_user/`），
-frontmatter 声明触发词 / 适用场景 / 数据提示 / 输出模板——技能只是知识，永远绕不过
-代码层护栏。规模化切换点：`store.py` JSON+余弦 → Chroma/pgvector，`retrieve.py`
+技能包格式：一个技能 = `skills/<name>/` 目录，含 `SKILL.md`（frontmatter 声明
+name / description / triggers / tools / references，正文是步骤与输出格式）、
+`references/*.md`（参考资料，同时是 RAG 语料唯一来源）与 `evals.yaml`；
+用户上传文档仍入 `data/corpus_user/`。技能只是知识与工具白名单，永远绕不过
+代码层护栏与 SQL 护栏。规模化切换点：`store.py` JSON+余弦 → Chroma/pgvector，`retrieve.py`
 接口不变。
 
 ## 文件上传（聊天框回形针 / 数据页，两条路线）
@@ -376,7 +381,10 @@ deep-dive-agent/  # 仓库名与本地目录同名
 │   ├── dashboard.py       # 看板渲染：内置白名单 SQL + 上传表模板 + AI spec 确定性渲染（7 图型）
 │   ├── dash_spec.py       # AI 看板规划：LLM 读 schema 出 spec，白名单校验写注册表
 │   ├── semantic/          # tables.yaml · metrics.yaml · loader · samples（维度值样本）· coverage（覆盖区间）
-│   ├── rag/               # corpus/（含技能库）· ingest · embeddings 双通道 · store · retrieve（向量+BM25+RRF）
+│   ├── rag/               # ingest（扫 skills/*/references）· embeddings 双通道 · store · retrieve（向量+BM25+RRF）
+│   ├── skills/            # Agent Skills：loader（SKILL.md 解析）· registry（匹配/渐进披露）· router
+│   ├── runtime/           # 任务池：tasks 表（只记录不调度）· 取消/恢复 · 后台执行
+│   ├── observability/     # trace（task_events 落库）· 评测报告留档（docs/eval-reports/）
 │   ├── report/            # insights 确定性洞察 · store · excel · assemble 单文件 HTML · tools
 │   ├── agent/
 │   │   ├── graph.py       # 主 Agent（调度者 + clarify/propose_plan 双 HITL + save_memory + SqliteSaver）
@@ -390,13 +398,14 @@ deep-dive-agent/  # 仓库名与本地目录同名
 │   ├── guardrails/        # sqlglot AST 护栏（PII/join键/口径/LIMIT/来源白名单）
 │   ├── demo/              # 演示模式脚本轨迹（6 场景，真实执行与检索）
 │   └── eval/              # Golden Set（46 条）+ 检索评测
+├── skills/                # Agent Skills 技能包（ecommerce-metrics / anomaly-attribution / ab-test-review / strategy-frameworks / competitor-research）
 ├── web/                   # React 18 + TS 前端源码（Vite，outDir → frontend/dist）
-│   └── src/pages/         # Chat · Dashboard · Data · ArtifactsPage(报告中心) · SettingsPage(三合一) · Tools · Llm · Memory
+│   └── src/pages/         # Chat · Tasks(任务时间线) · Dashboard · Data · ArtifactsPage · Settings（个性化/工具/技能包/LLM/使用统计）
 ├── frontend/              # dist/（React 构建产物，唯一入口）
 │   └── vendor/            # echarts.min.js（报告 HTML 内嵌用）
-├── tests/smoke.py         # 冒烟自测 35 项（纯本地可重复运行）
-├── docs/                  # 演示脚本 · 产品截图 · 代码讲解（历史归档版）
-├── .github/workflows/smoke.yml   # CI：push / PR 自动跑冒烟
+├── tests/smoke.py         # 冒烟自测 38 项（纯本地可重复运行，CI 确定性回归门禁）
+├── docs/                  # 演示脚本 · 产品截图 · 评测报告留档（eval-reports/）
+├── .github/workflows/smoke.yml   # CI：后端冒烟 + 前端 typecheck/build
 ├── SECURITY.md            # 安全边界与部署须知（部署前必读）
 ├── Dockerfile / docker-compose.yml   # Docker 联机部署（见快速开始路径②）
 └── run.py

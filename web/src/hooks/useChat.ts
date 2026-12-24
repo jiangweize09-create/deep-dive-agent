@@ -136,6 +136,9 @@ export function useChat() {
               const { type: _t, ...art } = ev;
               return { ...m, artifacts: [...list, art] };
             });
+          } else if (ev.type === "task") {
+            // 本轮关联的任务 id（任务页/断线重连用），不进事件列表
+            patch(sid, index, (m) => ({ ...m, taskId: ev.task_id }));
           } else if (ev.type === "thinking") {
             // 播报文字此前已按 delta 流出过：转正为思考行时清流式区，避免同一句显示两遍
             patch(sid, index, (m) => ({ ...m, streaming: "", events: [...(m.events || []), ev] }));
@@ -213,7 +216,7 @@ export function useChat() {
         {
           message: t,
           session_id: sid,
-          skills: loadSkills(),
+          tool_allowlist: loadSkills(),
           ...(context ? { context } : {}),
           ...llmBody(),
         },
@@ -240,7 +243,7 @@ export function useChat() {
           answer.action === "cancel" ? "已取消" : answer.text ? `已按你的意见调整` : "已批准";
         patch(s.id, idx, (m) => ({ ...m, planAnswered: label }));
         await stream(
-          { message: "", session_id: s.id, plan_answer: answer, skills: loadSkills(), ...llmBody() },
+          { message: "", session_id: s.id, plan_answer: answer, tool_allowlist: loadSkills(), ...llmBody() },
           s.id,
           idx
         );
@@ -249,7 +252,7 @@ export function useChat() {
 
       patch(s.id, idx, (m) => ({ ...m, clarifyAnswered: answer.label || answer.text || "" }));
       await stream(
-        { message: "", session_id: s.id, clarify_answer: answer, skills: loadSkills(), ...llmBody() },
+        { message: "", session_id: s.id, clarify_answer: answer, tool_allowlist: loadSkills(), ...llmBody() },
         s.id,
         idx
       );
@@ -296,7 +299,7 @@ export function useChat() {
       setSessions(next);
       const idx = next.find((s) => s.id === existing.id)!.messages.length - 1;
       await stream(
-        { message: q, session_id: existing.id, regenerate: true, skills: loadSkills(), ...llmBody() },
+        { message: q, session_id: existing.id, regenerate: true, tool_allowlist: loadSkills(), ...llmBody() },
         existing.id,
         idx
       );

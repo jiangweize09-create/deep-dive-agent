@@ -1,0 +1,10 @@
+name: anomaly-attribution
+cases:
+  - q: "GMV 跌了，帮我看看是哪个渠道的问题"
+    expect: mention 归因
+    check: contains
+    expect_any: ["渠道", "归因", "下滑"]
+  - q: "退款率最近为什么变高了"
+    expect: mention 退款
+    check: contains
+    expect_any: ["退款", "异常"]

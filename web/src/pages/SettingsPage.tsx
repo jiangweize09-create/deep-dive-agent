@@ -1,5 +1,6 @@
 import MemoryPage from "./MemoryPage";
 import ToolsPage from "./ToolsPage";
+import SkillsPage from "./SkillsPage";
 import LlmPage from "./LlmPage";
 import UsagePage from "./UsagePage";
 
@@ -18,6 +19,7 @@ export default function SettingsPage({
     <>
       <MemoryPage active={active && tab === "memory"} />
       <ToolsPage active={active && tab === "tools"} />
+      <SkillsPage active={active && tab === "skills"} />
       <LlmPage active={active && tab === "llm"} />
       <UsagePage active={active && tab === "usage"} />
     </>

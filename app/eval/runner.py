@@ -290,6 +290,19 @@ async def main():
     if fail_records:
         artifact = _dump_failures(fail_records)
         print(f"\n失败归因产物：{artifact}（含期望/实际 SQL 与行级对比）")
+    # 无论通过与否都先留档报告，再按失败退出非零（手动跑/CI 都能看到这次结果）
+    try:
+        from ..observability.report import write_eval_report
+
+        report_path = write_eval_report(
+            mode="live" if live else "offline-retrieval-only",
+            model=settings.env_model if live else "",
+            passed=passed, total=total, cat_results=cat_results,
+            failed=failed, skipped=skipped, latencies=latencies,
+            token_totals=token_totals)
+        print(f"\n报告已留档：{report_path}")
+    except Exception as e:  # 留档失败不影响评测本身的退出码
+        print(f"\n[警告] 评测报告写入失败：{e}")
     if failed:
         print("失败样本：", ", ".join(failed))
         sys.exit(1)

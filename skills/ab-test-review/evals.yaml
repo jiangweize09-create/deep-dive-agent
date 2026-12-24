@@ -1,0 +1,6 @@
+name: ab-test-review
+cases:
+  - q: "A/B 测试结果不显著，是不是就说明没效果？"
+    expect: mention 显著性/样本量
+    check: contains
+    expect_any: ["显著", "样本"]

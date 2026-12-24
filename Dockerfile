@@ -16,6 +16,7 @@ RUN pip install --no-cache-dir --index-url "${PIP_INDEX_URL}" -r requirements.tx
 
 # 拷贝运行所需内容（.dockerignore 已排除 data/.venv/.env 等，不会打进镜像）
 COPY app ./app
+COPY skills ./skills
 COPY frontend ./frontend
 COPY run.py .
 

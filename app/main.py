@@ -23,7 +23,7 @@ import httpx
 from fastapi import BackgroundTasks, FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import AliasChoices, BaseModel, Field
 
 from .asr import asr_info, transcribe
 from .config import settings
@@ -58,6 +58,12 @@ async def lifespan(app: FastAPI):
         cm = None   # 持久化不可用：回退 MemorySaver（重启失忆）。必须显式示警，
         # 静默降级曾让「README 宣称持久记忆」实际长期没生效而无人察觉
         print(f"[Deep Dive] ⚠ 持久化会话记忆不可用，已回退内存记忆（重启失忆）：{e}")
+    try:
+        from .runtime import store as _task_store
+
+        _task_store.init_db()
+    except Exception as e:
+        print(f"[Deep Dive] ⚠ 任务库初始化失败（任务页可能不可用）：{e}")
     yield
     if cm is not None:
         try:
@@ -102,7 +108,17 @@ class ChatRequest(BaseModel):
     plan_answer: dict | None = None
     # 工具白名单：SQL 子 Agent 只装配勾选的工具（run_sql/validate_sql 内部锁定）。
     # 顺序敏感，前端「工具」页每次变更会重发；None 表示全开。
-    skills: list[str] | None = None
+    # 字段 v2 改名 tool_allowlist（它本来就是工具白名单，不是 Agent Skills）；
+    # 旧字段名 skills 仍兼容接收，老前端/老缓存不炸。
+    tool_allowlist: list[str] | None = Field(
+        default=None, validation_alias=AliasChoices("tool_allowlist", "skills"))
+    # 显式锁定技能包（前端技能页选择）；None = 由消息关键词自动匹配
+    skill: str | None = None
+    # 关联任务 id：由 /api/tasks 创建后传入；/api/chat 直接调用时自动生成
+    task_id: str | None = None
+    # 任务预算（v2 只保留两个简单上限）：最大步数 / 总时长秒
+    max_steps: int | None = None
+    timeout_s: int | None = None
     # 聊天框上传的附件上下文：{attachments: [{kind: data|doc, table/file/name/rows}]}。
     # 编译成系统提示注入主 Agent（uploads.attachment_note），文件内容不进上下文
     context: dict | None = None
@@ -132,6 +148,14 @@ async def health():
     payload["live_model"] = settings.env_model if live else ""
     payload["asr"] = asr_info()
     return payload
+
+
+@app.get("/api/skills")
+async def skills_list():
+    """Agent Skills 技能包列表：名称/描述/触发词/允许工具/参考资料/评测用例数。"""
+    from .skills.registry import list_skills
+
+    return {"ok": True, "skills": list_skills()}
 
 
 @app.get("/")
@@ -210,62 +234,368 @@ def _is_subagent_report(c) -> bool:
     return isinstance(c, dict) and c.get("type") == "subagent_report"
 
 
-@app.post("/api/chat")
-async def chat(req: ChatRequest):
-    async def gen():
-        from .usage import record_usage
+# ---------- 任务运行时（v2）：Task 表 + 事件落库 + 订阅广播 ----------
+# 职责边界：Task 只记录、不调度。调度/恢复仍走 LangGraph 图 + checkpointer。
 
-        started = time.time()
-        tools_seen: list[str] = []
-        base_url = (req.base_url or settings.env_base_url or "").strip()
-        api_key = (req.api_key or settings.env_api_key or "").strip()
-        model = (req.model or settings.env_model or "").strip()
+_running: dict[str, asyncio.Task] = {}
+_subscribers: dict[str, set] = {}
 
-        # 句柄协议的会话上下文：persist_result / fetch_data 用它做会话指纹校验；
-        # 请求结束时精确清理本次创建的临时表（报告/Excel 已在请求内落盘，不依赖它们）
-        from .tools.scratch import current_session, discard_created
-        _created: list = []
-        tok_sess = current_session.set(req.session_id or "adhoc")
-        tok_created = _set_created_list(_created)
+
+def _publish(task_id: str, ev: dict) -> None:
+    for q in list(_subscribers.get(task_id, ())):
         try:
-            if api_key and base_url and model:
-                async for ev in _run_live(req, base_url, api_key, model, started):
-                    _track_tool(ev)
-                    if ev.get("type") == "step" and ev.get("tool"):
-                        tools_seen.append(ev["tool"])
-                    if ev.get("type") == "done":
-                        u = ev.get("usage") or {}
-                        try:
-                            await asyncio.to_thread(record_usage, req.session_id,
-                                u.get("input_tokens") or 0, u.get("output_tokens") or 0,
-                                u.get("total_tokens") or 0, u.get("steps") or 0,
-                                int(ev.get("ms") or 0), tools_seen)
-                        except Exception:
-                            pass    # 统计失败不影响问答
-                    yield _sse(ev)
-            else:
-                async for ev in run_demo(req.message):
-                    if ev.get("type") == "done":
-                        ev = {**ev, "ms": int((time.time() - started) * 1000)}
-                    _track_tool(ev)
-                    yield _sse(ev)
-        except Exception as e:  # 兜底：任何异常都以事件形式返回，不挂连接
-            # 带上实际使用的端点/模型（key 不外露）：供应商 403/401 之类一眼定位是哪个配置在报错
+            q.put_nowait(ev)
+        except Exception:
+            pass
+
+
+def _close_subscribers(task_id: str) -> None:
+    for q in list(_subscribers.pop(task_id, ())):
+        try:
+            q.put_nowait(None)
+        except Exception:
+            pass
+
+
+def _subscribe(task_id: str):
+    q: asyncio.Queue = asyncio.Queue()
+    _subscribers.setdefault(task_id, set()).add(q)
+    return q
+
+
+def _unsubscribe(task_id: str, q) -> None:
+    s = _subscribers.get(task_id)
+    if s and q in s:
+        s.discard(q)
+    if s is not None and not s:
+        _subscribers.pop(task_id, None)
+
+
+def _event_stream(req: "ChatRequest", base_url: str, api_key: str, model: str,
+                  started: float, skill: dict | None):
+    """事件源：配了 live 走图，否则走演示模式。返回异步生成器。"""
+    async def gen():
+        if api_key and base_url and model:
+            async for ev in _run_live(req, base_url, api_key, model, started, skill):
+                yield ev
+        else:
+            async for ev in run_demo(req.message):
+                if ev.get("type") == "done":
+                    ev = {**ev, "ms": int((time.time() - started) * 1000)}
+                yield ev
+
+    return gen()
+
+
+async def _drive_task(task_id: str, req: "ChatRequest", base_url: str, api_key: str,
+                      model: str, skill: dict | None, emit=None) -> None:
+    """统一驱动一次任务：产事件 → 落库 trace → 广播订阅者 → 更新任务状态 → 可选推 SSE。
+
+    预算只保留两个简单上限（v2）：最大步数 max_steps、总时长 timeout_s；超限标 failed 并给原因。
+    """
+    from .observability.trace import record_event
+    from .runtime import store
+    from .tools.scratch import current_session, discard_created
+    from .usage import record_usage
+
+    started = time.time()
+    task = store.get_task(task_id) or {}
+    max_steps = task.get("max_steps")
+    timeout_s = task.get("timeout_s")
+    deadline = started + timeout_s if timeout_s else None
+    steps = 0
+    tools_seen: list[str] = []
+    status = task.get("status") or "running"
+    _created: list = []
+    tok_sess = current_session.set(req.session_id or "adhoc")
+    tok_created = _set_created_list(_created)
+
+    async def _emit(ev: dict):
+        record_event(task_id, ev)
+        _publish(task_id, ev)
+        if emit is not None:
+            try:
+                await emit(ev)
+            except Exception:
+                pass
+
+    async def _finish(ev: dict):
+        nonlocal status, steps
+        t = ev.get("type")
+        if t == "step":
+            steps += 1
+            if ev.get("tool"):
+                tools_seen.append(ev["tool"])
+        await _emit(ev)
+        if t in ("clarify", "plan"):
+            status = "waiting_approval"
+            store.update_task(task_id, status=status)
+        elif t == "error":
+            status = "failed"
+            store.update_task(task_id, status="failed", error=str(ev.get("message") or "")[:500])
+        elif t == "done":
+            u = ev.get("usage") or {}
+            try:
+                await asyncio.to_thread(record_usage, req.session_id or "adhoc",
+                    u.get("input_tokens") or 0, u.get("output_tokens") or 0,
+                    u.get("total_tokens") or 0, u.get("steps") or 0,
+                    int(ev.get("ms") or 0), tools_seen)
+            except Exception:
+                pass    # 统计失败不影响问答
+            if status not in ("failed", "waiting_approval"):
+                status = "succeeded"
+                store.update_task(task_id, status="succeeded")
+
+    try:
+        if emit is not None:
+            await emit({"type": "task", "task_id": task_id,
+                        "skill": (skill or {}).get("name")})
+        agen = _event_stream(req, base_url, api_key, model, started, skill)
+        try:
+            while True:
+                if deadline is not None:
+                    remaining = deadline - time.time()
+                    if remaining <= 0:
+                        raise asyncio.TimeoutError()
+                    ev = await asyncio.wait_for(agen.__anext__(), timeout=remaining)
+                else:
+                    ev = await agen.__anext__()
+                t = ev.get("type")
+                if t == "step" and max_steps and steps + 1 > int(max_steps):
+                    await _finish({"type": "error",
+                                   "message": f"已达最大步数上限（{max_steps} 步），任务终止。"})
+                    await _finish({"type": "done", "usage": {}, "ms": int((time.time() - started) * 1000)})
+                    break
+                await _finish(ev)
+        except StopAsyncIteration:
+            pass
+        except asyncio.TimeoutError:
+            await _finish({"type": "error",
+                           "message": f"任务超过时长上限（{timeout_s}s），已停止。"})
+            await _finish({"type": "done", "usage": {}, "ms": int((time.time() - started) * 1000)})
+        except asyncio.CancelledError:
+            # 取消：已经由 cancel 端点改过状态，这里只做清理并重新抛出
+            raise
+        except Exception as e:  # 兜底：任何异常都以事件形式收尾，不挂连接
             msg = f"处理请求时出错：{e}"
             if base_url:
                 msg += f"（端点 {base_url} · 模型 {model or '未指定'}）"
-            yield _sse({"type": "error", "message": msg})
-            yield _sse({"type": "done", "ms": int((time.time() - started) * 1000)})
+            await _finish({"type": "error", "message": msg})
+            await _finish({"type": "done", "ms": int((time.time() - started) * 1000)})
         finally:
-            await asyncio.to_thread(discard_created)
-            current_session.reset(tok_sess)
-            _reset_created_list(tok_created)
+            try:
+                await agen.aclose()
+            except Exception:
+                pass
+    finally:
+        await asyncio.to_thread(discard_created)
+        current_session.reset(tok_sess)
+        _reset_created_list(tok_created)
+        _close_subscribers(task_id)
+
+
+async def _run_bg(task_id: str, req: "ChatRequest", skill_name: str | None) -> None:
+    """后台执行任务（POST /api/tasks 与 resume 共用）。"""
+    from .runtime import store
+    from .skills.registry import get_skill
+
+    try:
+        skill = get_skill(skill_name)
+        base_url = (req.base_url or settings.env_base_url or "").strip()
+        api_key = (req.api_key or settings.env_api_key or "").strip()
+        model = (req.model or settings.env_model or "").strip()
+        await _drive_task(task_id, req, base_url, api_key, model, skill, None)
+    finally:
+        _running.pop(task_id, None)
+        _close_subscribers(task_id)
+
+
+@app.post("/api/chat")
+async def chat(req: ChatRequest):
+    """流式问答（保留兼容）：内部同样建任务、事件落库，SSE 附带 task_id/skill。"""
+    from .runtime import store
+
+    async def gen():
+        task_id = req.task_id or store.new_id("req")
+        skill = _resolve_skill(req)
+        if store.get_task(task_id) is None:
+            store.create_task(
+                task_id=task_id,
+                goal=(req.message or "（继续/作答）")[:200],
+                session_id=req.session_id or "adhoc",
+                thread_id=req.session_id or "adhoc",   # 聊天流沿用会话线程，保持多轮记忆
+                skill=(skill or {}).get("name"),
+                max_steps=req.max_steps, timeout_s=req.timeout_s)
+        base_url = (req.base_url or settings.env_base_url or "").strip()
+        api_key = (req.api_key or settings.env_api_key or "").strip()
+        model = (req.model or settings.env_model or "").strip()
+        q: asyncio.Queue = asyncio.Queue()
+
+        async def emit(ev: dict):
+            await q.put(ev)
+
+        async def runner():
+            try:
+                await _drive_task(task_id, req, base_url, api_key, model, skill, emit)
+            finally:
+                q.put_nowait(None)
+
+        t = asyncio.create_task(runner())
+        try:
+            while True:
+                ev = await q.get()
+                if ev is None:
+                    break
+                yield _sse(ev)
+        finally:
+            if not t.done():
+                t.cancel()
 
     return StreamingResponse(
         gen(),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+class TaskCreateRequest(BaseModel):
+    goal: str = ""
+    session_id: str | None = None
+    skill: str | None = None
+    max_steps: int | None = None
+    timeout_s: int | None = None
+
+
+class TaskResumeRequest(BaseModel):
+    message: str | None = None
+    plan_answer: dict | None = None
+    clarify_answer: dict | None = None
+
+
+@app.post("/api/tasks")
+async def tasks_create(req: TaskCreateRequest):
+    """建任务并后台执行：一任务一独立 thread（不与聊天会话线程共用）。"""
+    from .runtime import store
+    from .skills.router import select_skill
+
+    goal = (req.goal or "").strip()
+    if not goal:
+        raise HTTPException(status_code=400, detail="goal 不能为空")
+    skill = select_skill(goal, req.skill)
+    tid = store.new_id("t")
+    session_id = req.session_id or tid
+    store.create_task(
+        task_id=tid, goal=goal, session_id=session_id, thread_id=tid,
+        skill=(skill or {}).get("name"), max_steps=req.max_steps, timeout_s=req.timeout_s)
+    creq = ChatRequest(message=goal, session_id=session_id, task_id=tid,
+                       skill=req.skill, max_steps=req.max_steps, timeout_s=req.timeout_s)
+    _running[tid] = asyncio.create_task(_run_bg(tid, creq, (skill or {}).get("name")))
+    return {"ok": True, "task": store.get_task(tid)}
+
+
+@app.get("/api/tasks")
+async def tasks_list(limit: int = Query(50, ge=1, le=200)):
+    from .runtime import store
+
+    return {"ok": True, "tasks": store.list_tasks(limit)}
+
+
+@app.get("/api/tasks/{task_id}")
+async def task_detail(task_id: str):
+    from .observability.trace import list_events
+    from .runtime import store
+
+    task = store.get_task(task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    return {"ok": True, "task": task, "events": list_events(task_id)}
+
+
+@app.get("/api/tasks/{task_id}/events")
+async def task_events_sse(task_id: str, after: int = Query(0, ge=0)):
+    """任务事件流：先补发已落库事件（after=最后一条 id 即 Last-Event-ID），未结束再跟直播。"""
+    from .observability.trace import list_events
+    from .runtime import store
+
+    task = store.get_task(task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="任务不存在")
+
+    async def gen():
+        last = after
+        q = _subscribe(task_id)          # 先订阅再补发，避免补发窗口内漏事件
+        try:
+            for item in list_events(task_id, after_id=last):
+                last = item["id"]
+                yield _sse(item["event"])
+            if task["status"] in store.TERMINAL:
+                return
+            for item in list_events(task_id, after_id=last):
+                last = item["id"]
+                yield _sse(item["event"])
+            while True:
+                ev = await q.get()
+                if ev is None:
+                    break
+                yield _sse(ev)
+        finally:
+            _unsubscribe(task_id, q)
+
+    return StreamingResponse(
+        gen(), media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@app.post("/api/tasks/{task_id}/cancel")
+async def task_cancel(task_id: str):
+    """取消：撤流 + 标 cancelled；独立任务额外丢弃该 thread 的 checkpoint（不可恢复）。"""
+    from .runtime import store
+
+    task = store.get_task(task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    if task["status"] in store.TERMINAL:
+        return {"ok": True, "task": task}
+    running = _running.pop(task_id, None)
+    if running is not None and not running.done():
+        running.cancel()
+    store.update_task(task_id, status="cancelled", error="用户取消")
+    _close_subscribers(task_id)
+    # 取消语义：一任务一 thread 的独立任务丢弃 checkpoint；聊天流任务不删（那是会话记忆）
+    if task["thread_id"] == task_id:
+        try:
+            from .agent.graph import get_checkpointer
+
+            saver = get_checkpointer()
+            if hasattr(saver, "adelete_thread"):
+                await saver.adelete_thread(task_id)
+        except Exception:
+            pass
+    return {"ok": True, "task": store.get_task(task_id)}
+
+
+@app.post("/api/tasks/{task_id}/resume")
+async def task_resume(task_id: str, body: TaskResumeRequest | None = None):
+    """恢复：failed / waiting_approval 可恢复；cancelled 不可恢复（409）。"""
+    from .runtime import store
+
+    task = store.get_task(task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    if task["status"] == "cancelled":
+        raise HTTPException(status_code=409, detail="任务已取消，不可恢复")
+    if task["status"] not in ("failed", "waiting_approval"):
+        raise HTTPException(status_code=409, detail=f"当前状态（{task['status']}）无需恢复")
+    if task_id in _running and not _running[task_id].done():
+        raise HTTPException(status_code=409, detail="任务正在运行")
+    body = body or TaskResumeRequest()
+    store.update_task(task_id, status="running", error=None)
+    creq = ChatRequest(
+        message=body.message or "", session_id=task["session_id"], task_id=task_id,
+        skill=task["skill"], plan_answer=body.plan_answer,
+        clarify_answer=body.clarify_answer)
+    _running[task_id] = asyncio.create_task(_run_bg(task_id, creq, task["skill"]))
+    return {"ok": True, "task": store.get_task(task_id)}
 
 
 def _set_created_list(lst: list):
@@ -420,7 +750,15 @@ async def asr(audio: UploadFile = File(...)):
     return result
 
 
-async def _run_live(req: ChatRequest, base_url: str, api_key: str, model: str, started: float):
+def _resolve_skill(req: "ChatRequest") -> dict | None:
+    """本轮用哪个技能包：显式锁定 > 关键词匹配 > 不启用。不新增模型调用。"""
+    from .skills.router import select_skill
+
+    return select_skill(req.message or "", req.skill)
+
+
+async def _run_live(req: ChatRequest, base_url: str, api_key: str, model: str,
+                    started: float, skill: dict | None = None):
     from langgraph.errors import GraphRecursionError
     from langgraph.types import Command
 
@@ -429,7 +767,8 @@ async def _run_live(req: ChatRequest, base_url: str, api_key: str, model: str, s
     from .agent.llm import chunk_reasoning
     from .agent.messages import _chunk_text
 
-    graph = get_graph(base_url, api_key, model, req.skills)
+    graph = get_graph(base_url, api_key, model, req.tool_allowlist,
+                      (skill or {}).get("name"))
     config = {"configurable": {"thread_id": req.session_id}, "recursion_limit": 40}
     usage = {"steps": 0, "input_tokens": 0, "output_tokens": 0, "total_tokens": 0}
 

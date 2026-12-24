@@ -1145,6 +1145,89 @@ def test_memory_prefs():
     print("[OK] 语义偏好记忆：保存/覆盖/注入提示词/反问跳过/HITL 自动记录/save_memory 工具 全通过")
 
 
+def test_skills_registry():
+    """Agent Skills：目录即技能、关键词路由、frontmatter 校验、references 落地。"""
+    from app.skills import get_skill, list_skills, match_skill
+
+    names = {s["name"] for s in list_skills()}
+    assert {"ecommerce-metrics", "anomaly-attribution", "ab-test-review",
+            "strategy-frameworks", "competitor-research"} <= names, f"技能列表缺项：{names}"
+
+    # 确定性关键词路由（不额外调模型）
+    assert match_skill("GMV 跌了怎么分析") == "anomaly-attribution"
+    assert match_skill("用 SWOT 分析一下业务") == "strategy-frameworks"
+    assert match_skill("A/B 测试结果不显著") == "ab-test-review"
+    assert match_skill("什么是同比") is None, "通用概念不应命中技能"
+
+    sk = get_skill("ecommerce-metrics")
+    assert sk and "delegate_sql" in sk["tools"], f"技能应声明允许工具：{sk}"
+    assert set(sk["references"]) >= {"metrics-handbook.md", "rfm-analysis.md"}
+
+    # 合法格式解析 + 非法格式被拒（不静默带病加载）
+    import tempfile
+    from pathlib import Path
+
+    from app.skills.loader import load_skill
+
+    with tempfile.TemporaryDirectory() as d:
+        p = Path(d) / "demo-skill"
+        (p / "references").mkdir(parents=True)
+        (p / "SKILL.md").write_text("---\nname: demo-skill\ndescription: 演示用\ntools: [delegate_sql, not_a_tool]\n---\n正文",
+                                    encoding="utf-8")
+        (p / "references" / "a.md").write_text("# A\n内容", encoding="utf-8")
+        ok = load_skill(p)
+        assert ok and ok["tools"] == ["delegate_sql"], f"非法工具应被过滤：{ok}"
+        bad = Path(d) / "bad-skill"
+        bad.mkdir()
+        (bad / "SKILL.md").write_text("---\nname: wrong-name\n---\n正文", encoding="utf-8")
+        assert load_skill(bad) is None, "缺 description / 名字不一致应拒绝加载"
+    print("[OK] 技能包：目录发现/关键词路由/工具白名单过滤/非法格式拒载")
+
+
+def test_skills_tool_boundary():
+    """技能白名单生效：技能只拿到自己声明的业务工具 + 控制面工具。"""
+    from app.agent.graph import build_graph
+
+    g = build_graph("http://127.0.0.1:1", "sk-test", "dummy", None, "competitor-research")
+    node = g.nodes["tools"].bound
+    names = set(getattr(node, "tools_by_name", {}).keys())
+    assert names == {"propose_plan", "save_memory", "rag_retrieve"}, f"技能越权工具未被过滤：{names}"
+    print("[OK] 技能工具边界：未声明的业务工具没有装进主 Agent")
+
+
+def test_trace_and_task_store():
+    """trace 事件落库 + tasks 表：跳过 token 增量、按序回放、状态更新。"""
+    from app.config import settings
+    from app.observability import trace
+    from app.runtime import store
+
+    old_trace, old_store = trace.DB_PATH, store.DB_PATH
+    tmp = settings.root / "data" / "tmp" / "tasks_smoke.db"
+    try:
+        tmp.parent.mkdir(parents=True, exist_ok=True)
+        tmp.unlink(missing_ok=True)
+        trace.DB_PATH = tmp
+        store.DB_PATH = tmp
+        store.init_db()
+        t = store.create_task(goal="测试目标", session_id="s1", thread_id="t_smoke",
+                              skill="anomaly-attribution", max_steps=3, timeout_s=60)
+        assert t["status"] == "running" and t["skill"] == "anomaly-attribution"
+        tid = t["id"]
+        assert trace.record_event(tid, {"type": "delta", "text": "x"}) is None
+        assert trace.record_event(tid, {"type": "step", "tool": "delegate_sql"}) is not None
+        assert trace.record_event(tid, {"type": "final", "markdown": "答案"}) is not None
+        evs = trace.list_events(tid)
+        assert [e["event"]["type"] for e in evs] == ["step", "final"], evs
+        assert trace.list_events(tid, after_id=evs[0]["id"])[0]["event"]["type"] == "final"
+        store.update_task(tid, status="cancelled", error="用户取消")
+        assert store.get_task(tid)["status"] == "cancelled"
+        assert any(x["id"] == tid for x in store.list_tasks())
+    finally:
+        trace.DB_PATH, store.DB_PATH = old_trace, old_store
+        tmp.unlink(missing_ok=True)
+    print("[OK] 任务与 trace：落库/跳过 token 增量/按序回放/状态更新")
+
+
 if __name__ == "__main__":
     # 冒烟可重复性：清掉上次运行残留的临时句柄库（adhoc 会话计数会累积到上限）
     from pathlib import Path
@@ -1211,4 +1294,7 @@ if __name__ == "__main__":
     test_memory_prefs()
     test_coverage_note()
     test_asr_config()
+    test_skills_registry()
+    test_skills_tool_boundary()
+    test_trace_and_task_store()
     print("\n全部冒烟测试通过 ✔")
