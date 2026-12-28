@@ -35,12 +35,12 @@ function initialPage(): PageKey {
 export default function App() {
   const [page, setPage] = useState<PageKey>(initialPage);
   const [settingsTab, setSettingsTab] = useState<import("./components/Sidebar").SettingsTab>("memory");
-  // 深色为默认（工作台视觉），用户显式切过浅色才记住浅色
+  // 浅色白底为默认；只有用户显式切到深色并记住时才用深色
   const [dark, setDark] = useState(() => {
     try {
-      return localStorage.getItem(LS_THEME) !== "light";
+      return localStorage.getItem(LS_THEME) === "dark";
     } catch {
-      return true;
+      return false;
     }
   });
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {

@@ -1,8 +1,30 @@
 /* ============================================================
    Workbench 改版：左栏 240 可折叠 + 顶栏 + 中间对话区(≤860 居中) + 右栏 360 四页签
-   深色底 + 紫色主色
+   默认浅色白底（对话/任务/面板均为白），紫色只作点缀（图标、技能标签、选中态、主按钮）
+   body.dark 保留为可选深色主题
    ============================================================ */
 
+body {
+  --bg: #f6f6fb;            /* 页面底色：极浅灰紫，面板才是纯白 */
+  --panel: #ffffff;
+  --bar-bg: #ffffff;
+  --line: #e6e4f0;
+  --line-2: #efedf6;
+  --text: #1e2030;
+  --muted: #666b7d;
+  --faint: #9a9db0;
+  --accent: #7c3aed;        /* 紫色主色：仅用于图标/标签/选中/主按钮 */
+  --accent-weak: rgba(124, 58, 237, 0.08);
+  --accent-deep: #5b21b6;
+  --ok: #12b76a;
+  --warn: #b25e09;
+  --bad: #e5484d;
+  --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.05), 0 8px 24px rgba(16, 24, 40, 0.06);
+  --code-bg: #f5f3fb;      /* 浅色代码块：淡紫底深字 */
+  --code-text: #33304a;
+}
+
+/* 可选深色主题（用户手动切到深色时才生效） */
 body.dark {
   --bg: #0d0a17;
   --panel: #151125;
@@ -18,6 +40,9 @@ body.dark {
   --ok: #34d399;
   --warn: #fbbf24;
   --bad: #fb7185;
+  --warn-bg: #2c2210;
+  --code-bg: #171c29;
+  --code-text: #d7e0ee;
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35), 0 8px 24px rgba(0, 0, 0, 0.22);
 }
 
@@ -50,12 +75,17 @@ body.dark {
 
 .wb-new {
   height: 36px; width: 100%; display: flex; align-items: center; justify-content: center; gap: 6px;
-  margin-bottom: 12px; border: 1px solid rgba(167, 139, 250, 0.35); border-radius: 10px;
-  background: linear-gradient(135deg, rgba(139, 92, 246, 0.28), rgba(88, 28, 135, 0.28));
+  margin-bottom: 12px; border: 1px solid rgba(124, 58, 237, 0.28); border-radius: 10px;
+  background: linear-gradient(135deg, rgba(124, 58, 237, 0.12), rgba(124, 58, 237, 0.04));
   color: var(--text); font-size: 13px; font-weight: 600; cursor: pointer;
   transition: all .15s;
 }
-.wb-new:hover { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.12); }
+.wb-new:hover { border-color: var(--accent); background: var(--accent-weak); box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.08); }
+body.dark .wb-new {
+  border-color: rgba(167, 139, 250, 0.35);
+  background: linear-gradient(135deg, rgba(139, 92, 246, 0.28), rgba(88, 28, 135, 0.28));
+}
+body.dark .wb-new:hover { box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.12); }
 .sidebar.wb-side.collapsed .wb-new { padding: 0; }
 
 .wb-side .snav { padding: 0; }
@@ -81,7 +111,7 @@ body.dark {
 }
 .wb-skill-tag {
   display: inline-block; padding: 0 6px; border-radius: 999px; line-height: 16px;
-  color: var(--accent); background: var(--accent-weak); border: 1px solid rgba(167, 139, 250, 0.25);
+  color: var(--accent); background: var(--accent-weak); border: 1px solid rgba(124, 58, 237, 0.22);
   font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 86px;
 }
 .wb-session-meta > span:last-child { margin-left: auto; flex: none; }
@@ -93,8 +123,8 @@ body.dark {
   background: var(--panel); border: 1px solid var(--line); font-size: 11px; color: var(--muted);
 }
 .wb-status-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex: none; background: #9ca3af; }
-.wb-model-status.live .wb-status-dot, .wb-status-dot.live { background: var(--ok); box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.16); }
-.wb-model-status.demo .wb-status-dot, .wb-status-dot.demo { background: var(--warn); box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.16); }
+.wb-model-status.live .wb-status-dot, .wb-status-dot.live { background: var(--ok); box-shadow: 0 0 0 3px rgba(18, 183, 106, 0.15); }
+.wb-model-status.demo .wb-status-dot, .wb-status-dot.demo { background: var(--warn); box-shadow: 0 0 0 3px rgba(178, 94, 9, 0.14); }
 .wb-status-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ---------- 顶栏 ---------- */
@@ -107,14 +137,14 @@ body.dark {
   max-width: 240px; color: var(--text);
 }
 .wb-topbar-center { flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0; justify-content: center; }
-.wb-topbar-center .btn-model { border-radius: 9px; height: 32px; padding: 0 10px; font-size: 12.5px; }
+.wb-topbar-center .btn-model { border-radius: 9px; height: 32px; padding: 0 10px; font-size: 12.5px; white-space: nowrap; flex: none; }
 .wb-topbar-center .model-wrap { display: inline-block; }
 .wb-topbar-center .model-pop { bottom: auto; top: calc(100% + 8px); left: 0; right: auto; }
 
 .wb-ds-picker {
   display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 8px 0 10px;
   border: 1px solid var(--line); border-radius: 9px; background: var(--panel);
-  color: var(--muted); font-size: 12.5px;
+  color: var(--muted); font-size: 12.5px; white-space: nowrap; flex: none;
 }
 .wb-ds-picker select {
   border: none; outline: none; background: transparent; color: var(--text);
@@ -203,8 +233,8 @@ body.dark {
 .wb-sql-card { background: var(--bg); border: 1px solid var(--line); border-radius: 11px; padding: 10px; margin-bottom: 10px; }
 .wb-sql-head { display: flex; align-items: center; gap: 7px; margin-bottom: 7px; }
 .wb-badge { font-size: 10.5px; padding: 1px 7px; border-radius: 999px; }
-.wb-badge.ok { background: rgba(52, 211, 153, 0.14); color: var(--ok); }
-.wb-badge.bad { background: rgba(251, 113, 133, 0.14); color: var(--bad); }
+.wb-badge.ok { background: rgba(18, 183, 106, 0.12); color: var(--ok); }
+.wb-badge.bad { background: rgba(229, 72, 77, 0.10); color: var(--bad); }
 .wb-sql-meta { font-size: 11px; color: var(--faint); }
 .wb-copy { margin-left: auto; border: 1px solid var(--line); background: transparent; color: var(--faint); border-radius: 6px; width: 24px; height: 24px; display: grid; place-items: center; cursor: pointer; }
 .wb-copy:hover { color: var(--accent); border-color: var(--accent); }
@@ -232,7 +262,7 @@ body.dark {
   color: var(--muted); text-decoration: none; transition: all .15s;
 }
 .wb-art-btn:hover { color: var(--accent); border-color: var(--accent); }
-.wb-art-btn.primary { background: var(--accent); border-color: var(--accent); color: #14101f; font-weight: 600; }
+.wb-art-btn.primary { background: var(--accent); border-color: var(--accent); color: #ffffff; font-weight: 600; }
 
 /* 数据定义页签 */
 .wb-data-summary { font-size: 11.5px; color: var(--faint); margin-bottom: 10px; }
@@ -260,13 +290,16 @@ body.dark {
 
 /* ---------- 响应式 ---------- */
 @media (max-width: 1180px) {
+  .wb-tb-title { flex-basis: 120px; max-width: 120px; }
+  .wb-ds-picker select { max-width: 104px; }
+  .wb-topbar-center { justify-content: flex-start; overflow: hidden; }
   .right-panel.wb-right {
     position: fixed; top: 0; right: 0; bottom: 0; z-index: 70; width: 360px; min-width: 320px; max-width: 86vw;
-    box-shadow: -12px 0 34px rgba(0, 0, 0, 0.45);
+    box-shadow: -10px 0 30px rgba(31, 27, 60, 0.16);
   }
   .right-backdrop {
-    display: block; position: fixed; inset: 0; z-index: 65; background: rgba(5, 3, 12, 0.5);
-    backdrop-filter: blur(2px);
+    display: block; position: fixed; inset: 0; z-index: 65; background: rgba(31, 27, 60, 0.22);
+    backdrop-filter: blur(1px);
   }
 }
 @media (max-width: 900px) {
