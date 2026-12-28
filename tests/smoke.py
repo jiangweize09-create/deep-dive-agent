@@ -1448,6 +1448,91 @@ def test_resume_guards():
     print("[OK] 恢复语义：待审批空恢复 400 不自动批准；failed 换新 thread 重跑")
 
 
+def test_resume_thread_and_text_answer():
+    """P0-2：failed 重试后图执行线程 == 新 thread_id；waiting_approval 纯文字作作答传入不误报空。"""
+    import asyncio
+
+    import app.agent.graph as graph_mod
+    import app.main as m
+    from app.config import settings
+    from app.observability import trace
+    from app.runtime import store
+
+    class _FakeGraph:
+        def __init__(self, next_nodes=()):
+            self.next_nodes = tuple(next_nodes)
+            self.threads: list[str] = []
+            self.inputs: list = []
+
+        async def aget_state(self, config):
+            class _Snap:
+                pass
+
+            snap = _Snap()
+            snap.next = self.next_nodes
+            return snap
+
+        async def astream(self, inputs, config=None, stream_mode=None):
+            self.threads.append(config["configurable"]["thread_id"])
+            self.inputs.append(inputs)
+            if False:          # 空异步生成器（不产生 chunk，直接结束）
+                yield {}
+
+    old_trace, old_store, old_get = trace.DB_PATH, store.DB_PATH, graph_mod.get_graph
+    old_env = (settings.env_base_url, settings.env_api_key, settings.env_model)
+    tmp = settings.root / "data" / "tmp" / "p02_smoke.db"
+    try:
+        tmp.parent.mkdir(parents=True, exist_ok=True)
+        tmp.unlink(missing_ok=True)
+        trace.DB_PATH = tmp
+        store.DB_PATH = tmp
+        store.init_db()
+        settings.env_base_url, settings.env_api_key, settings.env_model = "http://fake.local/v1", "k", "m"
+
+        async def _case():
+            # 1) failed 重试：图执行 thread 必须是 tasks 表里的新 thread
+            fake1 = _FakeGraph()
+            graph_mod.get_graph = lambda *a, **k: fake1
+            ft = store.create_task(goal="失败任务重试", session_id="s_p02", thread_id="old_thread",
+                                   status="failed", error="boom", skill="general")
+            res = await m.task_resume(ft["id"], m.TaskResumeRequest())
+            assert res["ok"]
+            bg = m._running[ft["id"]]
+            await bg
+            new_thread = store.get_task(ft["id"])["thread_id"]
+            assert new_thread != "old_thread" and new_thread.startswith(ft["id"] + "_r")
+            assert fake1.threads == [new_thread], \
+                f"图执行 thread_id 应为新 thread {new_thread}，实际 {fake1.threads}"
+            assert store.get_task(ft["id"])["status"] == "succeeded"
+
+            # 2) waiting_approval 纯文字恢复：不报空，文字作为 plan 修改意见传入 Command(resume=...)
+            fake2 = _FakeGraph(next_nodes=("tools",))
+            graph_mod.get_graph = lambda *a, **k: fake2
+            wt = store.create_task(goal="待审批任务", session_id="s_p02", thread_id="th_wait",
+                                   status="waiting_approval", skill="general")
+            res2 = await m.task_resume(wt["id"], m.TaskResumeRequest(message="先按渠道拆，再给结论"))
+            assert res2["ok"], res2
+            bg2 = m._running[wt["id"]]
+            await bg2
+            assert fake2.threads == ["th_wait"], f"待审批应在原 thread 续跑：{fake2.threads}"
+            cmd = fake2.inputs[0]
+            resume_val = getattr(cmd, "resume", None)
+            assert resume_val == {"action": "edit", "text": "先按渠道拆，再给结论"}, \
+                f"纯文字应作为作答传入，实际 {resume_val!r}"
+            t2 = store.get_task(wt["id"])
+            assert t2["status"] == "succeeded", f"纯文字恢复不应失败：{t2}"
+            evs = [e["event"]["type"] for e in trace.list_events(wt["id"])]
+            assert "error" not in evs, f"不应产出「不能空恢复」错误：{evs}"
+
+        asyncio.run(asyncio.wait_for(_case(), timeout=10))
+    finally:
+        graph_mod.get_graph = old_get
+        settings.env_base_url, settings.env_api_key, settings.env_model = old_env
+        trace.DB_PATH, store.DB_PATH = old_trace, old_store
+        tmp.unlink(missing_ok=True)
+    print("[OK] P0-2：failed 重试图 thread == 新 thread_id；待审批纯文字恢复作为作答传入")
+
+
 def test_with_current_system():
     """同会话切技能：agent_node 需用当前系统提示替换 checkpoint 里的旧技能提示。"""
     from langchain_core.messages import HumanMessage, SystemMessage
@@ -1661,6 +1746,7 @@ if __name__ == "__main__":
     test_skill_field_precedence()
     test_trace_and_task_store()
     test_resume_guards()
+    test_resume_thread_and_text_answer()
     test_with_current_system()
     test_graph_cache_key()
     test_task_credentials_not_stored()

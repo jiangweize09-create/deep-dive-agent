@@ -73,6 +73,7 @@ export default function TasksPage({ active }: { active: boolean }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [expanded, setExpanded] = useState<Record<number, boolean>>({});
+  const [approvalText, setApprovalText] = useState("");
   const timer = useRef<number | null>(null);
 
   const refresh = async () => {
@@ -146,14 +147,13 @@ export default function TasksPage({ active }: { active: boolean }) {
     }
   };
 
-  const act = async (id: string, action: "cancel" | "resume") => {
+  const act = async (id: string, action: "cancel" | "resume", extra?: Record<string, unknown>) => {
     try {
       const r = await fetch(`/api/tasks/${id}/${action}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        // 仅 waiting_approval 的恢复需要带审批答案；这里先只发 LLM 凭证。
-        // 纯点"恢复"对等待审批的任务会被后端 400（不自动批准），需在聊天/审批入口明确作答。
-        body: JSON.stringify({ ...llmBody() }),
+        // 恢复必须带明确审批/作答：plan_answer / clarify_answer 或纯文字 message；空恢复后端 400 不自动批准。
+        body: JSON.stringify({ ...llmBody(), ...(extra || {}) }),
       });
       if (!r.ok) {
         const d = await r.json().catch(() => ({}));
@@ -269,9 +269,35 @@ export default function TasksPage({ active }: { active: boolean }) {
                     </button>
                   ) : null}
                   {current.status === "waiting_approval" ? (
-                    <span style={{ fontSize: 11, color: "var(--faint)", alignSelf: "center" }}>
-                      等待审批：请回到对话页作答（不会自动批准）
-                    </span>
+                    <div style={{ display: "flex", gap: 6, width: "100%", marginTop: 6 }}>
+                      <input
+                        value={approvalText}
+                        onChange={(e) => setApprovalText(e.target.value)}
+                        placeholder="输入审批意见或修改要求（纯文字将作为作答），或回对话页点批准/拒绝"
+                        style={{
+                          flex: 1,
+                          padding: "6px 10px",
+                          borderRadius: 8,
+                          border: "1px solid var(--line)",
+                          background: "var(--bg)",
+                          color: "inherit",
+                          fontSize: 12,
+                        }}
+                      />
+                      <button
+                        className="btn-back"
+                        disabled={!approvalText.trim()}
+                        title={approvalText.trim() ? "以当前文字作答并恢复任务" : "填写文字后才能恢复（空恢复会被后端拒绝）"}
+                        onClick={() => {
+                          const msg = approvalText.trim();
+                          if (!msg) return;
+                          setApprovalText("");
+                          void act(current.id, "resume", { message: msg });
+                        }}
+                      >
+                        作答并恢复
+                      </button>
+                    </div>
                   ) : null}
                 </div>
 

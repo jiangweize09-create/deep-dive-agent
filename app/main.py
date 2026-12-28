@@ -118,6 +118,9 @@ class ChatRequest(BaseModel):
         default=None, validation_alias=AliasChoices("skill_id", "skill"))
     # 关联任务 id：由 /api/tasks 创建后传入；/api/chat 直接调用时自动生成
     task_id: str | None = None
+    # 图执行使用的 thread_id（LangGraph checkpointer 线程）；None = 回退 session_id（保持旧行为/多轮会话记忆）
+    # /api/tasks 建任务与 failed 重试时显式传入，保证 tasks.thread_id 与图执行线程是同一个
+    thread_id: str | None = None
     # 任务预算（v2 只保留两个简单上限）：最大步数 / 总时长秒
     max_steps: int | None = None
     timeout_s: int | None = None
@@ -567,7 +570,7 @@ async def tasks_create(req: TaskCreateRequest):
         skill=route.get("industry_id"),
         route=_json.dumps(_public_route(route), ensure_ascii=False),
         max_steps=req.max_steps, timeout_s=req.timeout_s)
-    creq = ChatRequest(message=goal, session_id=session_id, task_id=tid,
+    creq = ChatRequest(message=goal, session_id=session_id, task_id=tid, thread_id=tid,
                        skill_id=req.skill_id, max_steps=req.max_steps,
                        timeout_s=req.timeout_s, base_url=req.base_url,
                        model=req.model, api_key=req.api_key)
@@ -678,22 +681,25 @@ async def task_resume(task_id: str, body: TaskResumeRequest | None = None):
     if task_id in _running and not _running[task_id].done():
         raise HTTPException(status_code=409, detail="任务正在运行")
     body = body or TaskResumeRequest()
-    retry_message = ""
+    text_msg = (body.message or "").strip()
     if task["status"] == "waiting_approval":
-        if body.plan_answer is None and body.clarify_answer is None and not (body.message or "").strip():
+        # 同 thread 续跑：纯文字也是合法作答（进 _run_live 当作 plan edit / clarify 自由文本）
+        if body.plan_answer is None and body.clarify_answer is None and not text_msg:
             raise HTTPException(
                 status_code=400,
                 detail="待审批任务恢复必须提供 plan_answer / clarify_answer 或 message，不能空恢复")
+        resume_message = text_msg
     else:
-        # failed：新 thread 重跑
-        retry_message = (body.message or "").strip() or task["goal"]
+        # failed：换新 thread 以原 goal（或 message 覆盖）重跑，旧残缺 checkpoint 不再复用
+        resume_message = text_msg or task["goal"]
         new_thread = f"{task_id}_r{store.new_id('x').split('_')[-1][:6]}"
         store.update_task(task_id, thread_id=new_thread)
         task = store.get_task(task_id) or task
     store.update_task(task_id, status="running", error=None)
     route = _route_for_task(task)
     creq = ChatRequest(
-        message=retry_message, session_id=task["session_id"], task_id=task_id,
+        message=resume_message, session_id=task["session_id"], task_id=task_id,
+        thread_id=task["thread_id"],   # 图执行与 tasks.thread_id 用同一个线程
         skill_id=route.get("industry_id"), plan_answer=body.plan_answer,
         clarify_answer=body.clarify_answer,
         base_url=body.base_url, model=body.model, api_key=body.api_key)
@@ -875,7 +881,7 @@ async def _run_live(req: ChatRequest, base_url: str, api_key: str, model: str,
     from .agent.messages import _chunk_text
 
     graph = get_graph(base_url, api_key, model, req.tool_allowlist, route)
-    config = {"configurable": {"thread_id": req.session_id}, "recursion_limit": 40}
+    config = {"configurable": {"thread_id": req.thread_id or req.session_id}, "recursion_limit": 40}
     usage = {"steps": 0, "input_tokens": 0, "output_tokens": 0, "total_tokens": 0}
 
     # HITL 恢复：线程停在 clarify 中断点时，打字内容视为自由作答，
