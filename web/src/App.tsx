@@ -6,22 +6,26 @@ import DashboardPage from "./pages/DashboardPage";
 import DataPage from "./pages/DataPage";
 import ArtifactsPage from "./pages/ArtifactsPage";
 import TasksPage from "./pages/TasksPage";
+import SkillsPage from "./pages/SkillsPage";
 import SettingsPage from "./pages/SettingsPage";
 import { useChat } from "./hooks/useChat";
 
-export type PageKey = "chat" | "tasks" | "dashboard" | "data" | "reports" | "settings";
+export type PageKey = "chat" | "tasks" | "dashboard" | "data" | "skills" | "reports" | "settings";
 
 const PAGE_TITLES: Record<PageKey, string> = {
-  chat: "Deep Dive · AI 数据助理",
+  chat: "Deep Dive · AI 数据分析 Agent",
   tasks: "任务",
   dashboard: "销售运营看板",
   data: "数据",
+  skills: "技能包",
   reports: "报告中心",
   settings: "设置",
 };
 
 const LS_THEME = "xihuang_theme_v1";
-const PAGES: PageKey[] = ["chat", "tasks", "dashboard", "data", "reports", "settings"];
+const LS_SIDEBAR = "xihuang_sidebar_collapsed_v1";
+const LS_RIGHT = "xihuang_right_open_v1";
+const PAGES: PageKey[] = ["chat", "tasks", "dashboard", "data", "skills", "reports", "settings"];
 
 function initialPage(): PageKey {
   const h = location.hash.replace("#", "");
@@ -30,13 +34,27 @@ function initialPage(): PageKey {
 
 export default function App() {
   const [page, setPage] = useState<PageKey>(initialPage);
-  // 设置中心的子页（个性化/工具/LLM/使用统计）：由设置模式的侧栏导览切换
   const [settingsTab, setSettingsTab] = useState<import("./components/Sidebar").SettingsTab>("memory");
+  // 深色为默认（工作台视觉），用户显式切过浅色才记住浅色
   const [dark, setDark] = useState(() => {
     try {
-      return localStorage.getItem(LS_THEME) === "dark";
+      return localStorage.getItem(LS_THEME) !== "light";
+    } catch {
+      return true;
+    }
+  });
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem(LS_SIDEBAR) === "1";
     } catch {
       return false;
+    }
+  });
+  const [rightOpen, setRightOpen] = useState(() => {
+    try {
+      return localStorage.getItem(LS_RIGHT) !== "0";
+    } catch {
+      return true;
     }
   });
   const chat = useChat();
@@ -51,8 +69,16 @@ export default function App() {
   }, [dark]);
 
   useEffect(() => {
+    try {
+      localStorage.setItem(LS_SIDEBAR, sidebarCollapsed ? "1" : "0");
+      localStorage.setItem(LS_RIGHT, rightOpen ? "1" : "0");
+    } catch {
+      /* 隐私模式 */
+    }
+  }, [sidebarCollapsed, rightOpen]);
+
+  useEffect(() => {
     document.title = `${PAGE_TITLES[page]} · Deep Dive Agent`;
-    // hash 记页面：刷新保持当前页，也方便直接分享 / 排查某一页
     try {
       history.replaceState(null, "", "#" + page);
     } catch {
@@ -60,7 +86,6 @@ export default function App() {
     }
   }, [page]);
 
-  // 监听浏览器前进/后退与手改 hash：否则地址栏变了、页面不跟着变
   useEffect(() => {
     const onHash = () => {
       const h = location.hash.replace("#", "") as PageKey;
@@ -70,13 +95,11 @@ export default function App() {
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
-  // 「问这张表」等跨页引导：切到对话页并直接发送
   const ask = (q: string) => {
     setPage("chat");
     void chat.send(q);
   };
 
-  // 顶栏标题：设置模式带子页名；聊天会话显示会话标题（即第一句问题）
   const SETTINGS_TAB_LABEL = { memory: "个性化", tools: "工具", skills: "技能包", llm: "LLM 配置", usage: "使用统计" } as const;
   const topbarTitle =
     page === "settings"
@@ -86,7 +109,7 @@ export default function App() {
         : PAGE_TITLES[page];
 
   return (
-    <div className="app">
+    <div className="app wb-app">
       <Sidebar
         page={page}
         settingsTab={settingsTab}
@@ -106,17 +129,28 @@ export default function App() {
           setPage("chat");
         }}
         onDelete={chat.deleteSession}
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
       />
       <main className="main">
         <Topbar
           dark={dark}
           onToggleTheme={() => setDark((d) => !d)}
           title={topbarTitle}
+          page={page}
+          rightOpen={rightOpen}
+          onToggleRight={() => setRightOpen((v) => !v)}
         />
-        <ChatPage active={page === "chat"} chat={chat} />
+        <ChatPage
+          active={page === "chat"}
+          chat={chat}
+          rightOpen={rightOpen}
+          onCloseRight={() => setRightOpen(false)}
+        />
         <TasksPage active={page === "tasks"} />
         <DashboardPage active={page === "dashboard"} />
         <DataPage active={page === "data"} onAsk={ask} />
+        <SkillsPage active={page === "skills"} />
         <ArtifactsPage
           active={page === "reports"}
           sessions={chat.sessions}

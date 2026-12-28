@@ -1,6 +1,7 @@
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import "./styles/app.css";
+import "./styles/workbench.css";
 
 declare const __BUILD_ID__: string;
 

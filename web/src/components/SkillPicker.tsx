@@ -28,6 +28,7 @@ export default function SkillPicker({
   onChange: (id: string | null) => void;
 }) {
   const [groups, setGroups] = useState<SkillItem[]>([]);
+  const [methods, setMethods] = useState<SkillItem[]>([]);
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
 
@@ -37,6 +38,7 @@ export default function SkillPicker({
       .then((d) => {
         const g = d?.groups || {};
         setGroups(Array.isArray(g.industry) ? g.industry : []);
+        setMethods(Array.isArray(g.method) ? g.method : []);
       })
       .catch(() => {});
   }, []);
@@ -107,7 +109,37 @@ export default function SkillPicker({
               </button>
             );
           })}
-          <div className="mp-foot">方法辅助包由系统按意图自动叠加（0–2 个）</div>
+          {methods.length ? (
+            <>
+              <div className="mp-head" style={{ marginTop: 4 }}>方法辅助包（自动叠加，不可手动锁定）</div>
+              {methods.map((m) => {
+                const ok = m.status === "available";
+                const note =
+                  m.status === "needs_connection"
+                    ? `需连接 ${m.requires_connection.join("、")}（未接入）`
+                    : m.status === "needs_runtime"
+                      ? `需运行时 ${m.requires_runtime.join("、")}（未接入）`
+                      : m.status === "load_failed"
+                        ? `加载失败：${m.load_error || ""}`
+                        : m.description;
+                return (
+                  <div
+                    key={m.id}
+                    className="mp-item"
+                    title={ok ? `命中意图时自动叠加：${m.description}` : note}
+                    style={ok ? { cursor: "default" } : { opacity: 0.5, cursor: "not-allowed", pointerEvents: "none" }}
+                  >
+                    <span className="mp-name">
+                      {m.name}
+                      {!ok ? "（未就绪）" : ""}
+                    </span>
+                    <span className="mp-sub">{note}</span>
+                  </div>
+                );
+              })}
+            </>
+          ) : null}
+          <div className="mp-foot">方法辅助包由系统按意图自动叠加（0–2 个）；未就绪的命中后会明确提示，不假装执行</div>
         </div>
       ) : null}
     </div>

@@ -3,7 +3,8 @@ import Icon from "../components/Icon";
 import { LogoMark } from "../components/Logo";
 import AssistantMessage from "../components/AssistantMessage";
 import ErrorBoundary from "../components/ErrorBoundary";
-import SkillPicker, { LS_SKILL_LOCK } from "../components/SkillPicker";
+import { LS_SKILL_LOCK } from "../components/SkillPicker";
+import RightPanel from "../components/RightPanel";
 import type { useChat } from "../hooks/useChat";
 
 const LS_PROFILES = "xihuang_llm_profiles_v1";
@@ -219,10 +220,15 @@ function DraftPanel({
 export default function ChatPage({
   active,
   chat,
+  rightOpen = true,
+  onCloseRight,
 }: {
   active: boolean;
   chat: ReturnType<typeof useChat>;
+  rightOpen?: boolean;
+  onCloseRight?: () => void;
 }) {
+  const [skillMeta, setSkillMeta] = useState<Record<string, { name: string; status: string; requires: string[] }>>({});
   const [text, setText] = useState("");
   const [profiles, setProfiles] = useState<Profile[]>(loadProfiles);
   const [popOpen, setPopOpen] = useState(false);
@@ -278,6 +284,20 @@ export default function ChatPage({
   };
 
   const activeProfile = profiles.find((p) => p.active) || null;
+
+  // 输入框上方边界提示：当前技能与工具边界
+  useEffect(() => {
+    fetch("/api/skills")
+      .then((r) => r.json())
+      .then((d) => {
+        const m: Record<string, { name: string; status: string; requires: string[] }> = {};
+        for (const s of d.skills || []) {
+          m[s.id] = { name: s.name, status: s.status, requires: [...(s.requires_connection || []), ...(s.requires_runtime || [])] };
+        }
+        setSkillMeta(m);
+      })
+      .catch(() => {});
+  }, []);
 
   // 一次性拉取后端状态：.env 生效模型名（弹层第一项直接显示真名，不再写"跟随后端"）
   useEffect(() => {
@@ -513,8 +533,15 @@ export default function ChatPage({
     });
   }
 
+  const curSkill = lockedSkill ? skillMeta[lockedSkill] : null;
+  const boundaryText = curSkill
+    ? `当前技能：${curSkill.name}（已锁定）· 方法包按问题意图自动叠加 · SQL 只读 + 护栏，写操作/删表会被拒绝`
+    : "当前技能：自动选择（行业包按关键词匹配，方法包自动叠加）· SQL 只读 + 护栏，写操作/删表会被拒绝";
+
   return (
-    <section className="page" hidden={!active}>
+    <section className="page chat-page" hidden={!active}>
+      <div className="wb-chat-shell">
+      <div className="wb-chat-center">
       <div className="thread" id="thread" ref={threadRef}>
         <div className="thread-inner">
           {empty ? (
@@ -616,6 +643,11 @@ export default function ChatPage({
                     msg={m}
                     onAnswer={(a) => void chat.resume(a)}
                     onPlan={(a) => void chat.resume(a, "plan")}
+                    onRetry={
+                      lastUserIdx >= 0 && !chat.streaming
+                        ? () => chat.regenerate((messages[lastUserIdx]?.text || "").trim() || chat.current?.title || "")
+                        : undefined
+                    }
                   />
                 </ErrorBoundary>
               )
@@ -680,6 +712,10 @@ export default function ChatPage({
             </div>
           )}
 
+          <div className="composer-boundary" title="技能白名单只约束工具装配；SQL 安全仍由 AST 护栏与只读连接强制">
+            <span className="cb-dot" />
+            {boundaryText}
+          </div>
           <div className="composer-box" id="composerBox">
             <textarea
               id="input"
@@ -702,7 +738,6 @@ export default function ChatPage({
             />
             <div className="composer-tools">
               <div className="ct-left">
-                <SkillPicker value={lockedSkill} onChange={changeLockedSkill} />
                 <button
                   className="btn-tool"
                   title="上传文件：CSV/Excel 入库可查，Word/PDF 入知识库"
@@ -712,58 +747,6 @@ export default function ChatPage({
                 </button>
               </div>
               <div className="ct-right">
-                <div className="model-wrap" ref={modelWrapRef}>
-                  <button
-                    className="btn-model"
-                    id="btnModel"
-                    title={activeProfile
-                      ? `当前使用：${activeProfile.name || activeProfile.model}`
-                      : envModel
-                        ? `当前使用后端配置：${envModel}`
-                        : "跟随后端 .env 配置"}
-                    onClick={() => {
-                      setProfiles(loadProfiles());   // 每次打开都重新读，LLM 页刚加的配置能立刻看到
-                      setPopOpen((v) => !v);
-                    }}
-                  >
-                    <Icon name="chip" size={14} />
-                    <span id="modelLabel">{activeProfile?.model || envModel || "默认模型"}</span>
-                    <Icon name="caret" size={12} className="caret" />
-                  </button>
-                  {popOpen ? (
-                    <div className="model-pop">
-                      <div className="mp-head">选择模型</div>
-                      <button
-                        className={"mp-item" + (activeProfile ? "" : " on")}
-                        onClick={() => chooseProfile(null)}
-                      >
-                        <span className="mp-name">
-                          {envModel ? `${envModel}（后端 .env）` : "跟随后端 .env"}
-                        </span>
-                        <span className="mp-sub">
-                          {envLive ? "服务端配置的默认模型" : "后端未配 LLM，将走演示模式"}
-                        </span>
-                      </button>
-                      {profiles.map((p) => (
-                        <button
-                          key={p.id}
-                          className={"mp-item" + (p.active ? " on" : "")}
-                          onClick={() => chooseProfile(p.id)}
-                        >
-                          <span className="mp-name">{p.model || p.name || "未命名"}</span>
-                          <span className="mp-sub">
-                            {p.vendor}
-                            {p.baseUrl ? " · " + p.baseUrl.replace(/^https?:\/\//, "") : " · 默认端点"}
-                          </span>
-                        </button>
-                      ))}
-                      {profiles.length === 0 ? (
-                        <div className="mp-empty">还没有配置模型。去侧栏「LLM 配置」添加一条。</div>
-                      ) : null}
-                      <div className="mp-foot">切换后下一条消息生效</div>
-                    </div>
-                  ) : null}
-                </div>
                 <button
                   className={"btn-mic" + (recSec != null ? " rec" : "")}
                   title={recSec != null ? "停止录音并识别" : recBusy ? "识别中…" : "语音输入（点击开始，再点结束识别）"}
@@ -796,6 +779,14 @@ export default function ChatPage({
             }}
           />
         </div>
+      </div>
+      </div>
+      {rightOpen ? (
+        <>
+          <div className="right-backdrop" onClick={() => onCloseRight?.()} />
+          <RightPanel messages={messages} streaming={chat.streaming} onClose={onCloseRight} />
+        </>
+      ) : null}
       </div>
     </section>
   );

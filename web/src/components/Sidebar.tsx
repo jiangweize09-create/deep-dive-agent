@@ -1,23 +1,24 @@
+import { useEffect, useState } from "react";
 import Icon from "./Icon";
 import Logo from "./Logo";
 import type { PageKey } from "../App";
 import type { Session } from "../types";
 
-/** 工作台导航：主侧栏只放工作台四页，设置类收进左下角齿轮 */
-const NAV: { group: string; items: { key: PageKey; label: string; icon: string }[] }[] = [
+/** 左栏导航：对话 / 任务 / 数据 / 看板 / 技能包 / 设置 */
+const NAV: { items: { key: PageKey; label: string; icon: string }[] }[] = [
   {
-    group: "工作台",
     items: [
-      { key: "chat", label: "对话分析", icon: "chat" },
+      { key: "chat", label: "对话", icon: "chat" },
       { key: "tasks", label: "任务", icon: "bar" },
-      { key: "dashboard", label: "看板", icon: "dashboard" },
       { key: "data", label: "数据", icon: "data" },
-      { key: "reports", label: "报告中心", icon: "doc" },
+      { key: "dashboard", label: "看板", icon: "dashboard" },
+      { key: "skills", label: "技能包", icon: "shield" },
+      { key: "settings", label: "设置", icon: "gear" },
     ],
   },
 ];
 
-/** 设置模式导航：进入设置后侧栏整体切换，会话历史/新建会话不再出现 */
+/** 设置页内的页签 */
 export type SettingsTab = "memory" | "tools" | "skills" | "llm" | "usage";
 
 const SETTINGS_NAV: { key: SettingsTab; label: string; icon: string; hint: string }[] = [
@@ -28,6 +29,45 @@ const SETTINGS_NAV: { key: SettingsTab; label: string; icon: string; hint: strin
   { key: "usage", label: "使用统计", icon: "bar", hint: "token 消耗 / 问答量 / 工具排行" },
 ];
 
+function fmtTime(ts?: number): string {
+  if (!ts) return "";
+  const d = new Date(ts);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function useModelStatus() {
+  const [live, setLive] = useState(false);
+  const [model, setModel] = useState("");
+  useEffect(() => {
+    const load = () => {
+      let prof: any = null;
+      try {
+        const list = JSON.parse(localStorage.getItem("xihuang_llm_profiles_v1") || "[]");
+        if (Array.isArray(list)) prof = list.find((x: any) => x?.active) || null;
+      } catch {
+        /* ignore */
+      }
+      if (prof?.model) {
+        setLive(true);
+        setModel(prof.model);
+        return;
+      }
+      fetch("/api/health")
+        .then((r) => r.json())
+        .then((h) => {
+          setLive(!!h.live_env);
+          setModel(h.live_model || "");
+        })
+        .catch(() => {});
+    };
+    load();
+    const onChange = () => load();
+    window.addEventListener("llm-profile-changed", onChange);
+    return () => window.removeEventListener("llm-profile-changed", onChange);
+  }, []);
+  return { live, model };
+}
 
 export default function Sidebar({
   page,
@@ -39,6 +79,8 @@ export default function Sidebar({
   currentId,
   onSelect,
   onDelete,
+  collapsed,
+  onToggleCollapse,
 }: {
   page: PageKey;
   settingsTab?: SettingsTab;
@@ -49,143 +91,148 @@ export default function Sidebar({
   currentId: string | null;
   onSelect: (id: string) => void;
   onDelete: (id: string) => void;
+  collapsed: boolean;
+  onToggleCollapse: () => void;
 }) {
   const inSettings = page === "settings";
-
-  if (inSettings) {
-    return (
-      <aside className="sidebar" id="sidebar">
-        <div className="brand">
-          <Logo size={38} radius={10} />
-          <div className="brand-text">
-            <div className="brand-name">Deep Dive</div>
-            <div className="brand-sub">设置</div>
-          </div>
-        </div>
-
-        <button className="btn-back" onClick={() => onNavigate("chat")}>
-          <Icon name="caret" size={13} />
-          返回工作台
-        </button>
-
-        <nav className="snav" id="snav">
-          <div>
-            <div className="snav-group">设置</div>
-            {SETTINGS_NAV.map((it) => (
-              <button
-                key={it.key}
-                className={"snav-item" + (settingsTab === it.key ? " active" : "")}
-                onClick={() => onSettingsTab?.(it.key)}
-                title={it.hint}
-              >
-                <span className="snav-icon">
-                  <Icon name={it.icon} size={14} />
-                </span>
-                <span className="snav-label">{it.label}</span>
-              </button>
-            ))}
-          </div>
-        </nav>
-
-        {/* 弹性占位：把用户卡压回侧栏最底部（与工作区行为一致） */}
-        <div style={{ flex: 1 }} />
-
-        <div className="side-foot">
-          <div className="user-card" id="userCard" title="当前登录账号">
-            <div className="uc-avatar">C</div>
-            <div className="uc-info">
-              <div className="uc-name">COLE</div>
-              <div className="uc-role">数据分析师 · 演示账号</div>
-            </div>
-            <Icon name="caret" size={12} className="uc-caret" />
-          </div>
-          {/* 齿轮高亮：保持几何一致，同时示意「当前位于设置」 */}
-          <span className="foot-gear active" title="当前位于设置" aria-hidden>
-            <Icon name="gear" size={16} />
-          </span>
-        </div>
-      </aside>
-    );
-  }
+  const { live, model } = useModelStatus();
 
   return (
-    <aside className="sidebar" id="sidebar">
-      <div className="brand">
-        <Logo size={38} radius={10} />
-        <div className="brand-text">
-          <div className="brand-name">Deep Dive</div>
-          <div className="brand-sub">深潜数据 · 洞见自现</div>
-        </div>
-      </div>
-
-      <button className="btn-new" id="btnNew" onClick={onNewSession}>
-        <Icon name="plus" size={14} />
-        新建会话
-      </button>
-
-      <nav className="snav" id="snav">
-        {NAV.map((g) => (
-          <div key={g.group}>
-            <div className="snav-group">{g.group}</div>
-            {g.items.map((it) => (
-              <button
-                key={it.key}
-                className={"snav-item" + (page === it.key ? " active" : "")}
-                onClick={() => onNavigate(it.key)}
-              >
-                <span className="snav-icon">
-                  <Icon name={it.icon} size={14} />
-                </span>
-                <span className="snav-label">{it.label}</span>
-              </button>
-            ))}
-          </div>
-        ))}
-      </nav>
-
-      <div className="sessions-label">会话历史</div>
-      <div className="sessions" id="sessions">
-        {sessions.length === 0 ? (
-          <div style={{ color: "var(--faint)", fontSize: 12, padding: "8px 10px" }}>暂无历史会话</div>
-        ) : (
-          sessions.map((s) => (
-            <div
-              key={s.id}
-              className={"session" + (s.id === currentId ? " active" : "")}
-              onClick={() => onSelect(s.id)}
-            >
-              <div className="s-title">{s.title || "新会话"}</div>
-              <button
-                className="s-del"
-                title="删除会话"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onDelete(s.id);
-                }}
-              >
-                ×
-              </button>
+    <aside className={"sidebar wb-side" + (collapsed ? " collapsed" : "")} id="sidebar">
+      <div className="wb-brand-row">
+        <div className="brand" style={{ flex: 1, padding: 0, minWidth: 0 }}>
+          <Logo size={34} radius={10} />
+          {!collapsed ? (
+            <div className="brand-text">
+              <div className="brand-name">Deep Dive</div>
+              <div className="brand-sub">AI 数据分析 Agent</div>
             </div>
-          ))
-        )}
-      </div>
-
-      <div className="side-foot">
-        <div className="user-card" id="userCard" title="当前登录账号">
-          <div className="uc-avatar">C</div>
-          <div className="uc-info">
-            <div className="uc-name">COLE</div>
-            <div className="uc-role">数据分析师 · 演示账号</div>
-          </div>
-          <Icon name="caret" size={12} className="uc-caret" />
+          ) : null}
         </div>
         <button
-          className="foot-gear"
-          title="设置：记忆与进化 / 工具 / LLM 配置"
-          onClick={() => onNavigate("settings")}
+          className="wb-collapse-btn"
+          title={collapsed ? "展开侧栏" : "折叠侧栏"}
+          onClick={onToggleCollapse}
         >
-          <Icon name="gear" size={16} />
+          <span style={{ transform: collapsed ? "rotate(0deg)" : "rotate(180deg)", display: "inline-flex" }}>
+            <Icon name="caret" size={13} />
+          </span>
         </button>
+      </div>
+
+      {inSettings ? (
+        <>
+          <button className="btn-back" onClick={() => onNavigate("chat")} title="返回对话">
+            <Icon name="caret" size={13} />
+            {!collapsed ? "返回对话" : null}
+          </button>
+          <nav className="snav" id="snav">
+            <div>
+              {!collapsed ? <div className="snav-group">设置</div> : null}
+              {SETTINGS_NAV.map((it) => (
+                <button
+                  key={it.key}
+                  className={"snav-item" + (settingsTab === it.key ? " active" : "")}
+                  onClick={() => onSettingsTab?.(it.key)}
+                  title={it.hint}
+                >
+                  <span className="snav-icon">
+                    <Icon name={it.icon} size={15} />
+                  </span>
+                  {!collapsed ? <span className="snav-label">{it.label}</span> : null}
+                </button>
+              ))}
+            </div>
+          </nav>
+        </>
+      ) : (
+        <>
+          <button className="wb-new" onClick={onNewSession} title="新建分析">
+            <Icon name="plus" size={14} />
+            {!collapsed ? "新建分析" : null}
+          </button>
+
+          <nav className="snav" id="snav">
+            <div>
+              {!collapsed ? <div className="snav-group">工作台</div> : null}
+              {NAV[0].items.map((it) => (
+                <button
+                  key={it.key}
+                  className={"snav-item" + (page === it.key ? " active" : "")}
+                  onClick={() => onNavigate(it.key)}
+                  title={it.label}
+                >
+                  <span className="snav-icon">
+                    <Icon name={it.icon} size={15} />
+                  </span>
+                  {!collapsed ? <span className="snav-label">{it.label}</span> : null}
+                </button>
+              ))}
+            </div>
+          </nav>
+
+          {!collapsed ? (
+            <>
+              <div className="sessions-label">最近会话</div>
+              <div className="sessions" id="sessions">
+                {sessions.length === 0 ? (
+                  <div style={{ color: "var(--faint)", fontSize: 12, padding: "8px 10px" }}>
+                    暂无历史会话
+                  </div>
+                ) : (
+                  sessions.map((s) => {
+                    const lastAsst = [...(s.messages || [])].reverse().find((m) => m.role === "assistant");
+                    const skill = lastAsst?.skillMeta?.industry_name;
+                    return (
+                      <div
+                        key={s.id}
+                        className={"session wb-session" + (s.id === currentId ? " active" : "")}
+                        onClick={() => onSelect(s.id)}
+                        title={s.title}
+                      >
+                        <div className="s-title">{s.title || "新会话"}</div>
+                        <div className="wb-session-meta">
+                          {skill ? <span className="wb-skill-tag">{skill}</span> : null}
+                          <span>{fmtTime(s.createdAt)}</span>
+                        </div>
+                        <button
+                          className="s-del"
+                          title="删除会话"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDelete(s.id);
+                          }}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </>
+          ) : (
+            <div style={{ flex: 1 }} />
+          )}
+        </>
+      )}
+
+      <div className="side-foot wb-side-foot">
+        {!collapsed ? (
+          <div
+            className={"wb-model-status " + (live ? "live" : "demo")}
+            title={live ? `live 模型：${model || "已配置"}` : "演示模式（未配置模型）"}
+          >
+            <span className="wb-status-dot" />
+            <span className="wb-status-text">{live ? `LIVE · ${model || "已配置"}` : "DEMO · 演示模式"}</span>
+          </div>
+        ) : (
+          <span
+            className={"wb-status-dot " + (live ? "live" : "demo")}
+            title={live ? `LIVE · ${model || "已配置"}` : "DEMO · 演示模式"}
+            style={{ margin: "0 auto" }}
+          />
+        )}
       </div>
     </aside>
   );

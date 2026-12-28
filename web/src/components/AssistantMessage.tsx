@@ -169,14 +169,25 @@ function PlanCard({
   );
 }
 
+function readableError(raw: string): string {
+  let t = String(raw || "").trim();
+  // 不裸露堆栈：截掉 Traceback/File 行，只留可读信息
+  const tb = t.indexOf("Traceback (most recent call last)");
+  if (tb >= 0) t = t.slice(0, tb).trim() || "执行出错（服务端异常，详情见服务日志）";
+  t = t.replace(/\n\s+at\s+.*/g, "").trim();
+  return t.length > 240 ? t.slice(0, 240) + "…" : t;
+}
+
 export default function AssistantMessage({
   msg,
   onAnswer,
   onPlan,
+  onRetry,
 }: {
   msg: Msg;
   onAnswer: (a: { value?: string | null; label?: string | null; text?: string }) => void;
   onPlan?: (a: { action: string; text?: string }) => void;
+  onRetry?: () => void;
 }) {
   const events = msg.events || [];
   const thoughts = events.filter((e) => e.type === "thinking") as ThinkEv[];
@@ -227,8 +238,17 @@ export default function AssistantMessage({
         <Thinking thoughts={thoughts} reasoning={msg.reasoning} live={waiting} />
 
         {errors.map((e, i) => (
-          <div key={i} className="error-banner">
-            {e.message}
+          <div key={i} className="error-banner wb-error">
+            <span className="wb-error-text">{readableError(e.message)}</span>
+            {onRetry ? (
+              <button
+                className="wb-retry-btn"
+                title="用上一句问题重新生成"
+                onClick={() => onRetry()}
+              >
+                重试
+              </button>
+            ) : null}
           </div>
         ))}
 
