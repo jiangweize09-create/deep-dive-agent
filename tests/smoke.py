@@ -1672,6 +1672,91 @@ def test_chat_task_cancel():
     print("[OK] 聊天任务取消：流内任务注册运行表，cancel 中断输出且不泄漏 final")
 
 
+
+def test_chart_legend_and_units():
+    """图表：图例始终存在，坐标轴带中文名称与推断单位（识别不了不瞎编）。"""
+    from app.tools.chart import build_option
+
+    opt = build_option("line", "GMV 趋势", [{"month": "2026-10", "gmv": 100}], "month", ["gmv"])
+    assert opt["legend"]["data"] == ["gmv（元）"], opt["legend"]
+    assert opt["yAxis"]["name"] == "元" and opt["xAxis"]["name"] == "月份"
+
+    opt2 = build_option("line", "GMV 与订单量", [{"month": "2026-10", "gmv": 100, "order_count": 5}],
+                        "month", ["gmv", "order_count"])
+    assert opt2["legend"]["data"] == ["gmv（元）", "order_count（单）"]
+    assert opt2["yAxis"]["name"] == "数值"      # 混合单位不瞎标
+
+    pie = build_option("pie", "渠道占比", [{"channel": "小程序", "gmv": 12}], "channel", ["gmv"])
+    assert pie["legend"]["data"] == ["小程序"] and "元" in pie["tooltip"]["formatter"]
+    print("[OK] 图表：图例 + 坐标轴中文名/单位（混合单位不误标）")
+
+
+def test_tasks_query_and_overview():
+    """工作台聚合与任务日志查询：真实筛选（状态/关键词/日期）、计数、/api/overview 与图表同源。"""
+    import asyncio
+
+    import app.artifacts as artifacts
+    import app.main as m
+    import app.usage as usage
+    from app.config import settings
+    from app.observability import trace
+    from app.runtime import store
+
+    tmpdir = settings.root / "data" / "tmp"
+    tmpdir.mkdir(parents=True, exist_ok=True)
+    tdb, adb, udb = tmpdir / "ov_smoke.db", tmpdir / "ov_art.db", tmpdir / "ov_usage.db"
+    for f in (tdb, adb, udb):
+        f.unlink(missing_ok=True)
+    old = (trace.DB_PATH, store.DB_PATH, artifacts.DB_PATH, usage.DB_PATH)
+    trace.DB_PATH = store.DB_PATH = tdb
+    artifacts.DB_PATH = adb
+    usage.DB_PATH = udb
+    try:
+        store.init_db()
+        trace.init_db()
+        store.create_task(goal="GMV 跌了怎么分析", session_id="s1", thread_id="t1", task_id="t_done",
+                          skill="ecommerce-operations", status="succeeded")
+        trace.record_event("t_done", {"type": "final", "markdown": "## 结论\n**11 月 GMV 下滑**"})
+        trace.record_event("t_done", {"type": "done", "ms": 4200, "usage": {"total_tokens": 1234}})
+        store.create_task(goal="上个月订单量多少", session_id="s2", thread_id="t2", task_id="t_wait",
+                          skill="ecommerce-operations", status="waiting_approval")
+        store.create_task(goal="做一个 A/B 分析", session_id="s3", thread_id="t3", task_id="t_run",
+                          skill="ab-test-analysis", status="running")
+
+        assert [t["id"] for t in store.list_tasks(status="waiting_approval")] == ["t_wait"]
+        assert {t["id"] for t in store.list_tasks(keyword="GMV")} == {"t_done"}
+        assert [t["id"] for t in store.list_tasks(status="running")] == ["t_run"]
+        counts = store.count_by_status()
+        assert counts["waiting_approval"] == 1 and counts["succeeded"] == 1 and counts["running"] == 1
+        import datetime as _dt
+        today = _dt.date.today().strftime("%Y-%m-%d")
+        assert len(store.list_tasks(date=today)) >= 3
+        assert store.list_tasks(date="1999-01-01") == []
+
+        usage.record_usage("s1", 100, 20, 120, 2, 1500, ["run_sql"])
+        d = asyncio.run(m.overview())
+        assert d["counts"]["waiting_approval"] == 1 and d["counts"]["running"] == 1
+        comp = d["recent_completed"][0]
+        assert comp["id"] == "t_done" and comp["ms"] == 4200 and comp["tokens"] == 1234
+        assert "GMV" in comp["summary"] and "#" not in comp["summary"]
+        assert d["week_usage"]["totals"]["count"] == 1
+
+        from fastapi.testclient import TestClient
+
+        with TestClient(m.app) as c:
+            r = c.get("/api/tasks?status=waiting_approval").json()
+            assert [x["id"] for x in r["tasks"]] == ["t_wait"] and r["counts"]["waiting_approval"] == 1
+            r2 = c.get("/api/tasks?keyword=A/B").json()
+            assert [x["id"] for x in r2["tasks"]] == ["t_run"]
+            ov = c.get("/api/overview").json()
+            assert ov["recent_completed"][0]["id"] == "t_done"
+    finally:
+        trace.DB_PATH, store.DB_PATH, artifacts.DB_PATH, usage.DB_PATH = old
+        for f in (tdb, adb, udb):
+            f.unlink(missing_ok=True)
+    print("[OK] 任务日志查询与工作台聚合：状态/关键词/日期筛选、计数、真实耗时/tokens/结论、本周用量")
+
+
 if __name__ == "__main__":
     # 冒烟可重复性：清掉上次运行残留的临时句柄库（adhoc 会话计数会累积到上限）
     from pathlib import Path
@@ -1751,4 +1836,6 @@ if __name__ == "__main__":
     test_graph_cache_key()
     test_task_credentials_not_stored()
     test_chat_task_cancel()
+    test_chart_legend_and_units()
+    test_tasks_query_and_overview()
     print("\n全部冒烟测试通过 ✔")

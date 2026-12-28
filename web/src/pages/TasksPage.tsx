@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { llmBody } from "../hooks/useChat";
+import { checkHint, eventView } from "../lib/events";
 
 type Task = {
   id: string;
@@ -17,6 +18,8 @@ type Task = {
 
 type TraceEvent = { id: number; ts: number; event: any };
 
+export type TasksPreset = { status?: string | null; taskId?: string | null; nonce: number };
+
 const STATUS_LABEL: Record<string, string> = {
   running: "运行中",
   waiting_approval: "待审批/作答",
@@ -33,54 +36,72 @@ const STATUS_COLOR: Record<string, string> = {
   cancelled: "#6b7280",
 };
 
+const STATUS_OPTIONS: { value: string; label: string }[] = [
+  { value: "", label: "全部状态" },
+  { value: "running", label: "运行中" },
+  { value: "waiting_approval", label: "待审批 / 待作答" },
+  { value: "succeeded", label: "已完成" },
+  { value: "failed", label: "失败" },
+  { value: "cancelled", label: "已取消" },
+];
+
 function fmtTime(ts: number): string {
   const d = new Date(ts * 1000);
   const p = (n: number) => String(n).padStart(2, "0");
   return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }
 
-function summarize(ev: any): string {
-  switch (ev?.type) {
-    case "thinking":
-      return `思考：${String(ev.text || "").slice(0, 90)}`;
-    case "step":
-      return `调用工具 ${ev.tool} ${ev.args ? JSON.stringify(ev.args).slice(0, 120) : ""}`;
-    case "result":
-      return `工具 ${ev.tool} 返回 ${ev.content?.ok === false ? "失败" : "成功"}`;
-    case "clarify":
-      return `等待口径确认：${ev.question || ""}`;
-    case "plan":
-      return `等待计划审批：${(ev.steps || []).map((s: any) => s.task).join(" → ") || ev.question || ""}`;
-    case "artifact":
-      return `产物：${ev.title || ev.id || ""}`;
-    case "final":
-      return `最终回答：${String(ev.markdown || "").slice(0, 140)}`;
-    case "error":
-      return `错误：${ev.message || ""}`;
-    case "done":
-      return `结束（${ev.ms != null ? Math.round(ev.ms / 1000) + "s" : "—"}）`;
-    default:
-      return JSON.stringify(ev).slice(0, 120);
-  }
+function fmtDuration(ms?: number | null): string {
+  if (ms == null) return "—";
+  return ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`;
 }
 
-/** 任务页：任务列表 + 时间线（读 tasks / task_events 两张表，刷新/重启不丢）。 */
-export default function TasksPage({ active }: { active: boolean }) {
+/** 任务页：日志查询（状态 / 关键词 / 日期）+ 任务详情完整执行时间线（思考/委派/SQL/护栏/耗时/tokens）。 */
+export default function TasksPage({ active, preset }: { active: boolean; preset?: TasksPreset | null }) {
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [counts, setCounts] = useState<Record<string, number>>({});
   const [selected, setSelected] = useState<string | null>(null);
+  const [selectedTask, setSelectedTask] = useState<Task | null>(null);
   const [events, setEvents] = useState<TraceEvent[]>([]);
   const [goal, setGoal] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [expanded, setExpanded] = useState<Record<number, boolean>>({});
   const [approvalText, setApprovalText] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [keyword, setKeyword] = useState("");
+  const [dateFilter, setDateFilter] = useState("");
+  const [skillNames, setSkillNames] = useState<Record<string, string>>({});
   const timer = useRef<number | null>(null);
+  const filterRef = useRef({ status: "", keyword: "", date: "" });
+  filterRef.current = { status: statusFilter, keyword: keyword.trim(), date: dateFilter };
+  const selectedRef = useRef<string | null>(null);
+  selectedRef.current = selected;
+
+  useEffect(() => {
+    if (!active) return;
+    fetch("/api/skills")
+      .then((r) => r.json())
+      .then((d) => {
+        const m: Record<string, string> = {};
+        for (const s of d.skills || []) m[s.id] = s.name || s.id;
+        setSkillNames(m);
+      })
+      .catch(() => {});
+  }, [active]);
 
   const refresh = async () => {
     try {
-      const r = await fetch("/api/tasks");
+      const f = filterRef.current;
+      const qs = new URLSearchParams();
+      qs.set("limit", "100");
+      if (f.status) qs.set("status", f.status);
+      if (f.keyword) qs.set("keyword", f.keyword);
+      if (f.date) qs.set("date", f.date);
+      const r = await fetch(`/api/tasks?${qs.toString()}`);
       const d = await r.json();
       setTasks(Array.isArray(d.tasks) ? d.tasks : []);
+      setCounts(d.counts || {});
       setErr("");
     } catch (e: any) {
       setErr(String(e?.message || e));
@@ -91,25 +112,48 @@ export default function TasksPage({ active }: { active: boolean }) {
     try {
       const r = await fetch(`/api/tasks/${id}`);
       const d = await r.json();
+      if (selectedRef.current && selectedRef.current !== id) return;
       setEvents(Array.isArray(d.events) ? d.events : []);
+      if (d.task) setSelectedTask(d.task);
     } catch {
       /* 忽略单次拉取失败，下次轮询再试 */
     }
   };
 
+  // 筛选条件变化 / 进入页面 → 重新拉列表
   useEffect(() => {
     if (!active) return;
     void refresh();
-  }, [active]);
+  }, [active, statusFilter, keyword, dateFilter]);
+
+  // 从工作台或角标带预设跳进来：设状态筛选 / 定位任务
+  useEffect(() => {
+    if (!active || !preset) return;
+    if (preset.status !== undefined) setStatusFilter(preset.status || "");
+    if (preset.taskId) {
+      setSelected(preset.taskId);
+      setSelectedTask(null);
+      setEvents([]);
+      void loadEvents(preset.taskId);
+    }
+  }, [active, preset?.nonce]);
+
+  useEffect(() => {
+    if (!active || !selected) return;
+    void loadEvents(selected);
+  }, [active, selected]);
 
   useEffect(() => {
     if (!active) return;
     if (timer.current) window.clearInterval(timer.current);
-    const activeTask = tasks.some((t) => t.status === "running" || t.status === "waiting_approval");
-    timer.current = window.setInterval(() => {
-      void refresh();
-      if (selected) void loadEvents(selected);
-    }, activeTask || selected ? 2000 : 8000);
+    const live = tasks.some((t) => t.status === "running" || t.status === "waiting_approval");
+    timer.current = window.setInterval(
+      () => {
+        void refresh();
+        if (selectedRef.current) void loadEvents(selectedRef.current);
+      },
+      live || selected ? 2000 : 8000
+    );
     return () => {
       if (timer.current) window.clearInterval(timer.current);
     };
@@ -117,6 +161,7 @@ export default function TasksPage({ active }: { active: boolean }) {
 
   const select = (id: string) => {
     setSelected(id);
+    setSelectedTask(null);
     setEvents([]);
     void loadEvents(id);
   };
@@ -137,6 +182,7 @@ export default function TasksPage({ active }: { active: boolean }) {
         setSelected(d.task.id);
         await refresh();
         await loadEvents(d.task.id);
+        window.dispatchEvent(new Event("tasks-changed"));
       } else {
         setErr(d.detail || "创建失败");
       }
@@ -152,7 +198,6 @@ export default function TasksPage({ active }: { active: boolean }) {
       const r = await fetch(`/api/tasks/${id}/${action}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        // 恢复必须带明确审批/作答：plan_answer / clarify_answer 或纯文字 message；空恢复后端 400 不自动批准。
         body: JSON.stringify({ ...llmBody(), ...(extra || {}) }),
       });
       if (!r.ok) {
@@ -161,12 +206,39 @@ export default function TasksPage({ active }: { active: boolean }) {
       }
       await refresh();
       await loadEvents(id);
+      window.dispatchEvent(new Event("tasks-changed"));
     } catch (e: any) {
       setErr(String(e?.message || e));
     }
   };
 
-  const current = tasks.find((t) => t.id === selected) || null;
+  const current: Task | null =
+    (selectedTask && selectedTask.id === selected ? selectedTask : null) ||
+    tasks.find((t) => t.id === selected) ||
+    null;
+
+  const summary = useMemo(() => {
+    let ms: number | null = null;
+    let tokens: number | null = null;
+    let steps = 0;
+    for (const it of events) {
+      const ev = it.event || {};
+      if (ev.type === "step") steps += 1;
+      if (ev.type === "done") {
+        if (ev.ms != null) ms = Number(ev.ms);
+        const tk = ev.usage?.total_tokens;
+        if (tk) tokens = Number(tk);
+      }
+    }
+    return { ms, tokens, steps };
+  }, [events]);
+
+  const hasFilter = !!(statusFilter || keyword.trim() || dateFilter);
+  const clearFilters = () => {
+    setStatusFilter("");
+    setKeyword("");
+    setDateFilter("");
+  };
 
   return (
     <section className="page page-scroll" hidden={!active}>
@@ -175,14 +247,14 @@ export default function TasksPage({ active }: { active: boolean }) {
           <div>
             <div className="pg-title">任务</div>
             <div className="pg-sub">
-              每次问答都会落一条任务记录；也可直接提交目标后台执行。支持取消与恢复（已取消的任务不可恢复）。
+              每次问答都会落一条任务记录；可直接提交目标后台执行。支持按状态 / 关键词 / 日期查日志，查看完整执行时间线。
             </div>
           </div>
         </div>
 
         {err ? <div className="error-banner">{err}</div> : null}
 
-        <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>
+        <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
           <input
             value={goal}
             onChange={(e) => setGoal(e.target.value)}
@@ -195,67 +267,94 @@ export default function TasksPage({ active }: { active: boolean }) {
               padding: "9px 12px",
               borderRadius: 8,
               border: "1px solid var(--line)",
-              background: "var(--bg)",
+              background: "var(--panel)",
               color: "inherit",
             }}
           />
-          <button className="btn-send" disabled={busy || !goal.trim()} onClick={() => void submit()}>
+          <button className="wb-task-submit" disabled={busy || !goal.trim()} onClick={() => void submit()}>
             {busy ? "提交中…" : "提交任务"}
           </button>
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "320px 1fr", gap: 14, alignItems: "start" }}>
-          <div className="db-card" style={{ padding: 8, maxHeight: 560, overflow: "auto" }}>
+        <div className="wb-task-filters">
+          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} title="按状态筛选">
+            {STATUS_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+                {o.value && counts[o.value] != null ? `（${counts[o.value]}）` : ""}
+              </option>
+            ))}
+          </select>
+          <input
+            value={keyword}
+            onChange={(e) => setKeyword(e.target.value)}
+            placeholder="搜索目标 / 技能 / 任务 id"
+            title="关键词搜索"
+          />
+          <input
+            type="date"
+            value={dateFilter}
+            onChange={(e) => setDateFilter(e.target.value)}
+            title="按创建日期查询"
+          />
+          {hasFilter ? (
+            <button className="wb-mini-btn" onClick={clearFilters}>
+              清空筛选
+            </button>
+          ) : null}
+        </div>
+
+        <div className="wb-task-grid">
+          <div className="db-card wb-task-list">
             {tasks.length === 0 ? (
               <p className="ev-empty" style={{ padding: 10 }}>
-                还没有任务——去对话页问一句，或在上方提交一个目标。
+                {hasFilter ? "没有符合筛选条件的任务。" : "还没有任务——去对话页问一句，或在上方提交一个目标。"}
               </p>
             ) : (
               tasks.map((t) => (
                 <div
                   key={t.id}
                   onClick={() => select(t.id)}
-                  style={{
-                    padding: "9px 10px",
-                    borderRadius: 8,
-                    cursor: "pointer",
-                    background: t.id === selected ? "var(--accent-weak)" : "transparent",
-                    marginBottom: 4,
-                  }}
+                  className={"wb-task-item" + (t.id === selected ? " active" : "")}
                 >
-                  <div style={{ fontSize: 13, lineHeight: 1.45, wordBreak: "break-word" }}>
-                    {t.goal.slice(0, 60) || "（无标题）"}
-                  </div>
-                  <div style={{ display: "flex", gap: 8, fontSize: 11, marginTop: 4, color: "var(--faint)" }}>
+                  <div className="wb-task-goal">{t.goal.slice(0, 72) || "（无标题）"}</div>
+                  <div className="wb-task-meta">
                     <span style={{ color: STATUS_COLOR[t.status] || "var(--faint)" }}>
                       {STATUS_LABEL[t.status] || t.status}
                     </span>
-                    {t.skill ? <span>技能：{t.skill}</span> : null}
-                    <span>{fmtTime(t.created_at)}</span>
+                    {t.skill ? <span className="wb-skill-tag">{skillNames[t.skill] || t.skill}</span> : null}
+                    <span className="wb-task-time">{fmtTime(t.created_at)}</span>
                   </div>
                 </div>
               ))
             )}
           </div>
 
-          <div className="db-card" style={{ padding: "14px 16px", minHeight: 220 }}>
+          <div className="db-card wb-task-detail">
             {!current ? (
-              <p className="ev-empty">选择左侧任务查看时间线。</p>
+              <p className="ev-empty">选择左侧任务查看执行时间线。</p>
             ) : (
               <>
-                <div style={{ display: "flex", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>
+                <div className="wb-task-detail-head">
                   <div style={{ flex: 1, minWidth: 200 }}>
-                    <div style={{ fontWeight: 600, fontSize: 14, wordBreak: "break-word" }}>
-                      {current.goal}
-                    </div>
-                    <div style={{ fontSize: 12, color: "var(--faint)", marginTop: 4 }}>
-                      状态：
-                      <span style={{ color: STATUS_COLOR[current.status] }}>
+                    <div className="wb-task-detail-title">{current.goal}</div>
+                    <div className="wb-task-detail-meta">
+                      <span style={{ color: STATUS_COLOR[current.status] || "var(--faint)", fontWeight: 600 }}>
                         {STATUS_LABEL[current.status] || current.status}
                       </span>
-                      {" · "}id：{current.id}
-                      {current.skill ? ` · 技能：${current.skill}` : ""}
-                      {current.error ? ` · ${current.error}` : ""}
+                      {current.skill ? (
+                        <span className="wb-skill-tag">{skillNames[current.skill] || current.skill}</span>
+                      ) : null}
+                      <span>id：{current.id}</span>
+                      {current.error ? <span style={{ color: "var(--bad)" }}>{current.error}</span> : null}
+                    </div>
+                    <div className="wb-task-summary">
+                      <span className="wb-sum-chip">耗时 {fmtDuration(summary.ms)}</span>
+                      <span className="wb-sum-chip">
+                        {summary.tokens != null ? `${summary.tokens.toLocaleString()} tokens` : "tokens 未记录"}
+                      </span>
+                      <span className="wb-sum-chip">{summary.steps} 步工具调用</span>
+                      <span className="wb-sum-chip">{events.length} 条事件</span>
                     </div>
                   </div>
                   {current.status !== "succeeded" && current.status !== "failed" && current.status !== "cancelled" ? (
@@ -279,7 +378,7 @@ export default function TasksPage({ active }: { active: boolean }) {
                           padding: "6px 10px",
                           borderRadius: 8,
                           border: "1px solid var(--line)",
-                          background: "var(--bg)",
+                          background: "var(--panel)",
                           color: "inherit",
                           fontSize: 12,
                         }}
@@ -301,40 +400,59 @@ export default function TasksPage({ active }: { active: boolean }) {
                   ) : null}
                 </div>
 
-                <div style={{ marginTop: 14, display: "grid", gap: 6 }}>
+                <div className="wb-task-timeline">
                   {events.length === 0 ? (
                     <p className="ev-empty">暂无事件</p>
                   ) : (
                     events.map((it) => {
                       const ev = it.event || {};
-                      const isLong = ev.type === "final" || ev.type === "plan" || ev.type === "result";
+                      const v = eventView(ev);
+                      const isFinal = ev.type === "final";
                       const open = !!expanded[it.id];
                       return (
-                        <div key={it.id} style={{ fontSize: 12, borderLeft: "2px solid var(--line)", paddingLeft: 10 }}>
-                          <div style={{ color: "var(--faint)" }}>
-                            {fmtTime(it.ts)} · {ev.type}
-                            {isLong ? (
-                              <button
-                                style={{
-                                  marginLeft: 8,
-                                  fontSize: 11,
-                                  background: "none",
-                                  border: "none",
-                                  padding: 0,
-                                  color: "var(--accent)",
-                                  cursor: "pointer",
-                                  textDecoration: "underline",
-                                }}
-                                onClick={() => setExpanded((m) => ({ ...m, [it.id]: !m[it.id] }))}
-                              >
-                                {open ? "收起" : "展开"}
-                              </button>
+                        <div key={it.id} className={"wb-task-ev " + v.state}>
+                          <span className="wb-tl-dot" />
+                          <div className="wb-task-ev-body">
+                            <div className="wb-task-ev-head">
+                              <span className="wb-task-ev-title">{v.title}</span>
+                              {v.sql && ev.type === "step" ? <span className="wb-task-ev-tag">SQL</span> : null}
+                              {v.checks && v.checks.length ? (
+                                <span className="wb-task-ev-tag">
+                                  {v.checks.filter((c: any) => c.passed).length}/{v.checks.length} 项护栏通过
+                                </span>
+                              ) : null}
+                              <span className="wb-task-ev-time">{fmtTime(it.ts)}</span>
+                              {isFinal ? (
+                                <button
+                                  className="wb-link-btn"
+                                  onClick={() => setExpanded((m) => ({ ...m, [it.id]: !m[it.id] }))}
+                                >
+                                  {open ? "收起" : "展开全文"}
+                                </button>
+                              ) : null}
+                            </div>
+                            {ev.type === "step" && v.sql ? (
+                              <pre className="wb-sql-code wb-task-sql">{v.sql}</pre>
+                            ) : isFinal && open ? (
+                              <div className="wb-task-final-full">{String(ev.markdown || "")}</div>
+                            ) : v.detail ? (
+                              <div className="wb-task-ev-detail">{v.detail}</div>
                             ) : null}
-                          </div>
-                          <div style={{ wordBreak: "break-word", whiteSpace: "pre-wrap" }}>
-                            {ev.type === "final" && open
-                              ? String(ev.markdown || "").slice(0, 1500)
-                              : summarize(ev)}
+                            {v.checks && v.checks.length ? (
+                              <div className="wb-checks wb-checks-inline">
+                                {v.checks.map((c: any, k: number) => (
+                                  <div key={k} className={"wb-check " + (c.passed ? "pass" : "fail")}>
+                                    <span>{c.passed ? "✓" : "✗"}</span>
+                                    <span className="wb-check-name">{c.name}</span>
+                                    {(c.passed ? checkHint(c.name) : c.detail || checkHint(c.name)) ? (
+                                      <span className="wb-check-detail">
+                                        {c.passed ? checkHint(c.name) : c.detail || checkHint(c.name)}
+                                      </span>
+                                    ) : null}
+                                  </div>
+                                ))}
+                              </div>
+                            ) : null}
                           </div>
                         </div>
                       );

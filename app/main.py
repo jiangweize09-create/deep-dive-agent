@@ -579,10 +579,76 @@ async def tasks_create(req: TaskCreateRequest):
 
 
 @app.get("/api/tasks")
-async def tasks_list(limit: int = Query(50, ge=1, le=200)):
+async def tasks_list(limit: int = Query(50, ge=1, le=200),
+                     status: str | None = Query(None),
+                     keyword: str | None = Query(None),
+                     date: str | None = Query(None)):
+    """任务列表：支持 status / keyword / date 过滤，并附带各状态计数（角标/工作台复用）。"""
     from .runtime import store
 
-    return {"ok": True, "tasks": store.list_tasks(limit)}
+    tasks = store.list_tasks(limit, status=status, keyword=keyword, date=date)
+    return {"ok": True, "tasks": tasks, "counts": store.count_by_status()}
+
+
+def _plain_summary(md: str, limit: int = 160) -> str:
+    """结论摘要：去 Markdown 记号、压成单行（工作台卡片用）。"""
+    import re as _re
+
+    text = _re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", md or "")
+    text = _re.sub(r"[#*`|>~]+", " ", text)
+    text = _re.sub(r"\s+", " ", text).strip()
+    return text[:limit] + ("…" if len(text) > limit else "")
+
+
+@app.get("/api/overview")
+async def overview():
+    """工作台数据：状态计数 + 最近完成分析（标题/技能/耗时/结论）+ 最近产物 + 本周用量，全部读真实库。"""
+    from .artifacts import list_artifacts
+    from .observability.trace import list_events
+    from .runtime import store
+    from .skills.registry import list_skills
+    from .usage import summary as usage_summary
+
+    counts = store.count_by_status()
+    skill_names = {s["id"]: s["name"] for s in list_skills()}
+    completed: list[dict] = []
+    for t in store.list_tasks(200, status="succeeded")[:8]:
+        ms = None
+        tokens = None
+        final_md = ""
+        for it in list_events(t["id"]):
+            ev = it.get("event") or {}
+            if ev.get("type") == "final":
+                final_md = str(ev.get("markdown") or "")
+            elif ev.get("type") == "done":
+                if ev.get("ms") is not None:
+                    ms = int(ev["ms"])
+                u = ev.get("usage") or {}
+                if u.get("total_tokens"):
+                    tokens = int(u["total_tokens"])
+        completed.append({
+            "id": t["id"],
+            "title": (t.get("goal") or "").strip()[:120] or "（无标题）",
+            "skill": t.get("skill"),
+            "skill_name": skill_names.get(t.get("skill") or "", t.get("skill") or ""),
+            "finished_at": t.get("updated_at"),
+            "ms": ms,
+            "tokens": tokens,
+            "summary": _plain_summary(final_md),
+        })
+    wk = usage_summary(7)
+    return {
+        "ok": True,
+        "counts": counts,
+        "recent_completed": completed,
+        "recent_artifacts": list_artifacts(limit=6),
+        "week_usage": {
+            "window_days": wk["window_days"],
+            "totals": wk["totals"],
+            "tools": wk["tools"][:5],
+            "days": wk["days"],
+        },
+    }
 
 
 @app.get("/api/tasks/{task_id}")

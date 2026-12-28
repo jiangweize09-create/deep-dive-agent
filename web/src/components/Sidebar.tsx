@@ -4,19 +4,45 @@ import Logo from "./Logo";
 import type { PageKey } from "../App";
 import type { Session } from "../types";
 
-/** 左栏导航：对话 / 任务 / 数据 / 看板 / 技能包 / 设置 */
-const NAV: { items: { key: PageKey; label: string; icon: string }[] }[] = [
-  {
-    items: [
-      { key: "chat", label: "对话", icon: "chat" },
-      { key: "tasks", label: "任务", icon: "bar" },
-      { key: "data", label: "数据", icon: "data" },
-      { key: "dashboard", label: "看板", icon: "dashboard" },
-      { key: "skills", label: "技能包", icon: "shield" },
-      { key: "settings", label: "设置", icon: "gear" },
-    ],
-  },
+/** 左栏导航（固定八项）：工作台 / 对话 / 任务 / 数据 / 看板 / 技能包 / 记忆 / 设置 */
+const NAV_ITEMS: { key: PageKey; label: string; icon: string }[] = [
+  { key: "overview", label: "工作台", icon: "home" },
+  { key: "chat", label: "对话", icon: "chat" },
+  { key: "tasks", label: "任务", icon: "bar" },
+  { key: "data", label: "数据", icon: "data" },
+  { key: "dashboard", label: "看板", icon: "dashboard" },
+  { key: "skills", label: "技能包", icon: "shield" },
+  { key: "memory", label: "记忆", icon: "trend" },
+  { key: "settings", label: "设置", icon: "gear" },
 ];
+
+/** 待审批任务数（任务导航角标）：轻量轮询 /api/tasks?limit=1 的 counts */
+function useWaitingCount() {
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    let stopped = false;
+    const load = () => {
+      fetch("/api/tasks?limit=1")
+        .then((r) => r.json())
+        .then((d) => {
+          if (!stopped) setN(Number(d?.counts?.waiting_approval) || 0);
+        })
+        .catch(() => {});
+    };
+    load();
+    const timer = window.setInterval(load, 15000);
+    const onChange = () => load();
+    window.addEventListener("tasks-changed", onChange);
+    window.addEventListener("focus", onChange);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+      window.removeEventListener("tasks-changed", onChange);
+      window.removeEventListener("focus", onChange);
+    };
+  }, []);
+  return n;
+}
 
 /** 设置页内的页签 */
 export type SettingsTab = "memory" | "tools" | "skills" | "llm" | "usage";
@@ -96,6 +122,7 @@ export default function Sidebar({
 }) {
   const inSettings = page === "settings";
   const { live, model } = useModelStatus();
+  const waitingCount = useWaitingCount();
 
   return (
     <aside className={"sidebar wb-side" + (collapsed ? " collapsed" : "")} id="sidebar">
@@ -154,8 +181,8 @@ export default function Sidebar({
 
           <nav className="snav" id="snav">
             <div>
-              {!collapsed ? <div className="snav-group">工作台</div> : null}
-              {NAV[0].items.map((it) => (
+              {!collapsed ? <div className="snav-group">导航</div> : null}
+              {NAV_ITEMS.map((it) => (
                 <button
                   key={it.key}
                   className={"snav-item" + (page === it.key ? " active" : "")}
@@ -166,6 +193,11 @@ export default function Sidebar({
                     <Icon name={it.icon} size={15} />
                   </span>
                   {!collapsed ? <span className="snav-label">{it.label}</span> : null}
+                  {it.key === "tasks" && waitingCount > 0 ? (
+                    <span className="wb-nav-badge" title={`${waitingCount} 个任务待审批`}>
+                      {waitingCount}
+                    </span>
+                  ) : null}
                 </button>
               ))}
             </div>

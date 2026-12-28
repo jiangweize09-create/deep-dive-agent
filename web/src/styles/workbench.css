@@ -323,3 +323,155 @@ body .rc-btn { color: var(--text); }
 body .mchip { background: var(--bg); color: var(--text); border: 1px solid var(--line); }
 body .usage-tool-bar span { background: #9ca0ae; }
 body.dark .usage-tool-bar span { background: #6b7385; }
+
+/* ---------- 左栏导航角标（待审批任务） ---------- */
+.wb-nav-badge {
+  margin-left: auto; min-width: 17px; height: 17px; padding: 0 5px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 999px; background: var(--accent); color: #fff;
+  font-size: 10.5px; font-weight: 700; line-height: 1;
+}
+.sidebar.wb-side.collapsed .wb-nav-badge {
+  position: absolute; top: 3px; right: 6px; margin: 0;
+}
+
+/* ---------- 工作台页 ---------- */
+.ov-wrap { max-width: 1180px; }
+.ov-loading { padding: 40px 0; color: var(--faint); font-size: 13px; }
+.ov-stats {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px;
+}
+.ov-stat {
+  text-align: left; font-family: inherit; cursor: pointer;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+  padding: 13px 14px 12px; color: var(--text); transition: border-color .15s, box-shadow .15s;
+}
+.ov-stat:hover { border-color: var(--accent); box-shadow: var(--shadow-card); }
+.ov-stat.static { cursor: default; }
+.ov-stat.static:hover { border-color: var(--line); box-shadow: none; }
+.ov-stat.attention { border-color: rgba(124, 58, 237, 0.45); }
+.ov-stat-label { font-size: 12px; color: var(--muted); }
+.ov-stat-num { font-size: 26px; font-weight: 700; line-height: 1.25; margin-top: 2px; letter-spacing: .3px; }
+.ov-stat.attention .ov-stat-num { color: var(--accent); }
+.ov-stat-sub { font-size: 11px; color: var(--faint); margin-top: 2px; }
+.ov-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.ov-col-main, .ov-col-side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.ov-card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+.ov-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.ov-card-title { font-size: 13.5px; font-weight: 650; color: var(--text); }
+.ov-card-hint { font-size: 11px; color: var(--faint); }
+.ov-empty { font-size: 12.5px; color: var(--faint); padding: 8px 0; line-height: 1.7; }
+.ov-list { display: flex; flex-direction: column; gap: 8px; }
+.ov-analysis {
+  display: block; width: 100%; text-align: left; font-family: inherit; cursor: pointer;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px;
+  color: var(--text); transition: border-color .15s, background .15s;
+}
+.ov-analysis:hover { border-color: var(--accent); background: var(--accent-weak); }
+.ov-analysis-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ov-analysis-title { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-analysis-summary { font-size: 12px; color: var(--muted); line-height: 1.6; margin-top: 4px; }
+.ov-analysis-meta { display: flex; gap: 12px; flex-wrap: wrap; font-size: 11px; color: var(--faint); margin-top: 6px; }
+.ov-art-list { display: flex; flex-direction: column; gap: 10px; }
+.ov-art { display: flex; gap: 10px; align-items: flex-start; }
+.ov-art-ico {
+  width: 30px; height: 30px; border-radius: 9px; flex: none; display: grid; place-items: center;
+  background: var(--bg); border: 1px solid var(--line); color: var(--accent);
+}
+.ov-art-title { font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-art-meta { font-size: 11px; color: var(--faint); margin-top: 2px; }
+.ov-art-links { display: flex; gap: 10px; margin-top: 4px; font-size: 11.5px; }
+.ov-art-links a { color: var(--accent); text-decoration: none; }
+.ov-art-links a:hover { text-decoration: underline; }
+.ov-usage-nums { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+.ov-usage-nums > div { display: flex; flex-direction: column; gap: 2px; }
+.ov-usage-nums strong { font-size: 16px; font-weight: 700; color: var(--text); }
+.ov-usage-nums span { font-size: 11px; color: var(--faint); }
+.ov-sub-title { font-size: 11.5px; color: var(--muted); margin: 6px 0 6px; }
+.ov-tool-row { display: flex; align-items: center; gap: 8px; font-size: 11.5px; margin-bottom: 5px; }
+.ov-tool-name { width: 98px; flex: none; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ov-tool-bar { flex: 1; height: 6px; background: var(--bg); border-radius: 999px; overflow: hidden; }
+.ov-tool-bar i { display: block; height: 100%; background: var(--accent); border-radius: 999px; opacity: .75; }
+.ov-tool-count { width: 26px; text-align: right; color: var(--faint); flex: none; }
+
+/* 通用小按钮 / 链接按钮 */
+.wb-mini-btn {
+  font-family: inherit; font-size: 12px; padding: 6px 11px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--panel); color: var(--text); cursor: pointer;
+  white-space: nowrap; transition: all .15s;
+}
+.wb-mini-btn:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-weak); }
+.wb-mini-btn.primary { border-color: var(--accent); color: var(--accent); }
+.wb-link-btn {
+  font-family: inherit; font-size: 11.5px; border: none; background: none; padding: 0;
+  color: var(--accent); cursor: pointer; text-decoration: none;
+}
+.wb-link-btn:hover { text-decoration: underline; }
+
+/* ---------- 任务页：筛选栏 + 详情时间线 ---------- */
+.wb-task-filters { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.wb-task-filters select, .wb-task-filters input {
+  height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--panel); color: var(--text); font-family: inherit; font-size: 12.5px; outline: none;
+}
+.wb-task-filters input { min-width: 200px; }
+.wb-task-filters input[type="date"] { min-width: 140px; }
+.wb-task-filters select:focus, .wb-task-filters input:focus { border-color: var(--accent); }
+.wb-task-grid { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 14px; align-items: start; }
+.wb-task-list { padding: 8px; max-height: 620px; overflow: auto; }
+.wb-task-item { padding: 9px 10px; border-radius: 8px; cursor: pointer; margin-bottom: 4px; border: 1px solid transparent; }
+.wb-task-item:hover { background: var(--bg); }
+.wb-task-item.active { background: var(--accent-weak); border-color: rgba(124, 58, 237, 0.25); }
+.wb-task-goal { font-size: 13px; line-height: 1.45; word-break: break-word; color: var(--text); }
+.wb-task-meta { display: flex; align-items: center; gap: 8px; font-size: 11px; margin-top: 4px; color: var(--faint); flex-wrap: wrap; }
+.wb-task-time { margin-left: auto; white-space: nowrap; }
+.wb-task-detail { padding: 14px 16px; min-height: 240px; }
+.wb-task-detail-head { display: flex; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+.wb-task-detail-title { font-weight: 650; font-size: 14px; word-break: break-word; color: var(--text); }
+.wb-task-detail-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--faint); margin-top: 5px; }
+.wb-task-summary { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.wb-sum-chip {
+  font-size: 11px; padding: 2px 8px; border-radius: 999px;
+  background: var(--bg); border: 1px solid var(--line); color: var(--muted);
+}
+.wb-task-timeline { margin-top: 14px; display: flex; flex-direction: column; gap: 0; }
+.wb-task-ev { position: relative; padding: 0 0 12px 18px; border-left: 1px solid var(--line); margin-left: 5px; }
+.wb-task-ev:last-child { border-left-color: transparent; padding-bottom: 0; }
+.wb-task-ev .wb-tl-dot { position: absolute; left: -4px; top: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px var(--panel); }
+.wb-task-ev.wait .wb-tl-dot { background: var(--warn); }
+.wb-task-ev.bad .wb-tl-dot { background: var(--bad); }
+.wb-task-ev-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.wb-task-ev-title { font-size: 12.5px; font-weight: 600; color: var(--text); }
+.wb-task-ev-tag {
+  font-size: 10.5px; padding: 0 6px; line-height: 16px; border-radius: 999px;
+  background: var(--bg); border: 1px solid var(--line); color: var(--muted);
+}
+.wb-task-ev-time { font-size: 10.5px; color: var(--faint); margin-left: auto; white-space: nowrap; }
+.wb-task-ev-detail { font-size: 12px; color: var(--muted); line-height: 1.6; margin-top: 3px; word-break: break-word; }
+.wb-task-ev.bad .wb-task-ev-detail { color: var(--bad); }
+.wb-task-sql { margin-top: 6px !important; }
+.wb-task-final-full {
+  margin-top: 5px; font-size: 12px; line-height: 1.7; color: var(--text);
+  white-space: pre-wrap; word-break: break-word; background: var(--bg);
+  border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px;
+}
+.wb-checks-inline { margin-top: 5px; }
+
+@media (max-width: 1180px) {
+  .ov-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ov-grid { grid-template-columns: minmax(0, 1fr); }
+  .wb-task-grid { grid-template-columns: 280px minmax(0, 1fr); }
+}
+@media (max-width: 900px) {
+  .wb-task-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* 任务页提交按钮（区别于输入框里的 36px 图标发送按钮） */
+.wb-task-submit {
+  height: 36px; padding: 0 16px; border-radius: 8px; border: 1px solid var(--accent);
+  background: var(--accent); color: #fff; font-family: inherit; font-size: 13px;
+  font-weight: 600; cursor: pointer; white-space: nowrap; flex: none; transition: opacity .15s;
+}
+.wb-task-submit:hover { opacity: .9; }
+.wb-task-submit:disabled { opacity: .45; cursor: default; }
+body.dark .wb-task-submit { background: var(--accent); color: #14101f; border-color: var(--accent); }

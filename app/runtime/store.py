@@ -108,11 +108,34 @@ def get_task(task_id: str) -> dict | None:
     return dict(row) if row else None
 
 
-def list_tasks(limit: int = 50) -> list[dict]:
+def list_tasks(limit: int = 50, status: str | None = None,
+               keyword: str | None = None, date: str | None = None) -> list[dict]:
+    """任务列表：支持按状态 / 关键词（目标、技能、id）/ 创建日期（YYYY-MM-DD 本地日）筛选。"""
+    where: list[str] = []
+    args: list = []
+    if status:
+        where.append("status = ?")
+        args.append(status)
+    if keyword and keyword.strip():
+        kw = f"%{keyword.strip()}%"
+        where.append("(goal LIKE ? OR COALESCE(skill, '') LIKE ? OR id LIKE ?)")
+        args += [kw, kw, kw]
+    if date:
+        try:
+            from datetime import datetime as _dt
+            start = _dt.strptime(date.strip(), "%Y-%m-%d").timestamp()
+            where.append("created_at >= ? AND created_at < ?")
+            args += [start, start + 86400]
+        except ValueError:
+            pass
+    sql = "SELECT * FROM tasks"
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    sql += " ORDER BY created_at DESC LIMIT ?"
+    args.append(int(limit))
     c = _conn()
     try:
-        rows = c.execute(
-            "SELECT * FROM tasks ORDER BY created_at DESC LIMIT ?", (int(limit),)).fetchall()
+        rows = c.execute(sql, args).fetchall()
     finally:
         c.close()
     out = []
@@ -120,6 +143,20 @@ def list_tasks(limit: int = 50) -> list[dict]:
         d = dict(r)
         d["event_count"] = None   # 由上层按需补，列表页不逐条查事件表
         out.append(d)
+    return out
+
+
+def count_by_status() -> dict:
+    """各状态任务数（工作台统计与任务角标用）。"""
+    c = _conn()
+    try:
+        rows = c.execute("SELECT status, COUNT(*) AS n FROM tasks GROUP BY status").fetchall()
+    finally:
+        c.close()
+    out = {k: 0 for k in ("running", "waiting_approval", "succeeded", "failed", "cancelled")}
+    for r in rows:
+        out[r["status"]] = r["n"]
+    out["total"] = sum(out.values())
     return out
 
 

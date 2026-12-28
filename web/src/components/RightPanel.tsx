@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Icon from "./Icon";
 import { TOOL_LABEL } from "./ProcessCard";
+import { SQL_RESULT_TOOLS, eventView, formatSql, checkHint } from "../lib/events";
 import type { Msg } from "../types";
 
 type TabKey = "timeline" | "sql" | "artifacts" | "data";
@@ -11,8 +12,6 @@ const TABS: { key: TabKey; label: string; icon: string }[] = [
   { key: "artifacts", label: "产物", icon: "doc" },
   { key: "data", label: "数据定义", icon: "data" },
 ];
-
-const SQL_TOOLS = new Set(["validate_sql", "run_sql", "generate_chart", "persist_result", "ab_test"]);
 
 function Empty({ title, desc }: { title: string; desc: string }) {
   return (
@@ -45,17 +44,6 @@ function TimelinePanel({ msg, streaming }: { msg?: Msg; streaming: boolean }) {
       />
     );
   }
-  const typeLabel: Record<string, string> = {
-    thinking: "思考",
-    step: "调用工具",
-    result: "工具返回",
-    clarify: "等待口径确认",
-    plan: "等待计划审批",
-    artifact: "产物登记",
-    error: "错误",
-    final: "生成结论",
-    done: "本轮结束",
-  };
   return (
     <div className="wb-tl">
       {msg?.meta?.ms ? (
@@ -64,49 +52,24 @@ function TimelinePanel({ msg, streaming }: { msg?: Msg; streaming: boolean }) {
           {msg.meta.usage?.total_tokens ? ` · ${msg.meta.usage.total_tokens.toLocaleString()} tokens` : ""}
         </div>
       ) : null}
-      {events.map((ev: any, i) => {
-        let title = typeLabel[ev.type] || ev.type;
-        let detail = "";
-        let state = "done";
-        if (ev.type === "thinking") detail = ev.text || "";
-        else if (ev.type === "step") {
-          title = TOOL_LABEL[ev.tool] || ev.tool || "调用工具";
-          detail = shortJson(ev.args || {});
-        } else if (ev.type === "result") {
-          title = (TOOL_LABEL[ev.tool] || ev.tool || "工具") + " · 返回";
-          const c = ev.content || {};
-          const bad = c?.ok === false;
-          state = bad ? "bad" : "done";
-          if (bad) detail = c.reason || c.message || "返回失败";
-          else if (c.row_count != null) detail = `返回 ${c.row_count} 行`;
-          else if (c.final) detail = String(c.final).slice(0, 140);
-          else detail = "ok";
-        } else if (ev.type === "clarify") {
-          state = "wait";
-          detail = ev.question || "";
-        } else if (ev.type === "plan") {
-          state = "wait";
-          detail = (ev.steps || []).map((s: any) => s.task).join(" → ") || ev.question || "";
-        } else if (ev.type === "artifact") {
-          detail = ev.title || ev.id || "";
-        } else if (ev.type === "error") {
-          state = "bad";
-          detail = ev.message || "";
-        } else if (ev.type === "final") {
-          detail = String(ev.markdown || "")
-            .replace(/[#*`|>]/g, " ")
-            .replace(/\s+/g, " ")
-            .trim()
-            .slice(0, 110);
-        } else if (ev.type === "done") {
-          detail = ev.ms != null ? `总耗时 ${(ev.ms / 1000).toFixed(1)}s` : "结束";
-        }
+      {events.map((ev, i) => {
+        const v = eventView(ev);
         return (
-          <div key={i} className={"wb-tl-item " + state}>
+          <div key={i} className={"wb-tl-item " + v.state}>
             <span className="wb-tl-dot" />
             <div className="wb-tl-body">
-              <div className="wb-tl-title">{title}</div>
-              {detail ? <div className="wb-tl-detail">{detail}</div> : null}
+              <div className="wb-tl-title">{v.title}</div>
+              {v.detail ? <div className="wb-tl-detail">{v.detail}</div> : null}
+              {v.checks && v.checks.length ? (
+                <div className="wb-checks wb-checks-inline">
+                  {v.checks.map((c: any, k: number) => (
+                    <div key={k} className={"wb-check " + (c.passed ? "pass" : "fail")}>
+                      <span>{c.passed ? "✓" : "✗"}</span>
+                      <span className="wb-check-name">{c.name}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
             </div>
           </div>
         );
@@ -125,72 +88,118 @@ function TimelinePanel({ msg, streaming }: { msg?: Msg; streaming: boolean }) {
   );
 }
 
+type SqlItem = {
+  sql: string;
+  tools: string[];
+  checks?: any[];
+  validate?: any;
+  run?: any;
+};
+
 function SqlPanel({ msg }: { msg?: Msg }) {
   const events = (msg?.events || []) as any[];
   const items = useMemo(() => {
-    const out: { tool: string; sql: string; checks?: any[]; result?: any }[] = [];
+    const out: SqlItem[] = [];
+    const findPending = (sql: string) =>
+      [...out].reverse().find((x) => x.sql === sql && (x.validate === undefined || x.run === undefined));
     for (const ev of events) {
-      if (ev.type === "step" && SQL_TOOLS.has(ev.tool) && ev.args?.sql) {
-        out.push({ tool: ev.tool, sql: String(ev.args.sql) });
-      } else if (ev.type === "result" && SQL_TOOLS.has(ev.tool)) {
-        const target = [...out].reverse().find((x) => x.tool === ev.tool && x.result === undefined);
+      if (ev.type === "step" && SQL_RESULT_TOOLS.has(ev.tool) && ev.args?.sql) {
+        const sql = formatSql(ev.args.sql);
+        if (sql) {
+          let it = out.find((x) => x.sql === sql);
+          if (!it) {
+            it = { sql, tools: [] };
+            out.push(it);
+          }
+          if (!it.tools.includes(ev.tool)) it.tools.push(ev.tool);
+        }
+      } else if (ev.type === "result" && SQL_RESULT_TOOLS.has(ev.tool)) {
         const content = ev.content || {};
-        const sql = content.sql || content.sql_out || (target?.sql ?? "");
-        if (target) {
-          target.result = content;
-          if (sql) target.sql = sql;
+        const rawSql = content.sql_out || content.sql || "";
+        const sql = rawSql ? formatSql(rawSql) : "";
+        let target = sql ? out.find((x) => x.sql === sql) : undefined;
+        if (!target) target = findPending(sql || "");
+        if (!target) target = [...out].reverse().find((x) => x.tools.includes(ev.tool) && x.run === undefined && x.validate === undefined);
+        if (!target) {
+          if (!sql) continue;
+          target = { sql, tools: [ev.tool] };
+          out.push(target);
+        }
+        if (!target.tools.includes(ev.tool)) target.tools.push(ev.tool);
+        if (ev.tool === "validate_sql") {
+          target.validate = content;
           if (Array.isArray(content.checks)) target.checks = content.checks;
-        } else if (sql) {
-          out.push({ tool: ev.tool, sql, result: content, checks: content.checks });
+        } else {
+          target.run = content;
+          if (Array.isArray(content.checks) && !target.checks) target.checks = content.checks;
         }
       }
     }
-    return out;
+    return out.filter((x) => x.sql);
   }, [events]);
 
   if (!items.length) {
     return (
       <Empty
         title="本轮还没有 SQL"
-        desc="当问题需要查数时，这里会列出生成的 SQL 与护栏校验结果（只读 / 口径 / PII / LIMIT）。"
+        desc="当问题需要查数时，这里会列出格式化后的 SQL 与护栏校验结果（只读 / 白名单 / 口径 / PII / LIMIT）。"
       />
     );
   }
   return (
     <div className="wb-sql-list">
-      {items.map((it, i) => (
-        <div key={i} className="wb-sql-card">
-          <div className="wb-sql-head">
-            <span className={"wb-badge " + (it.result?.ok === false || it.result?.valid === false ? "bad" : "ok")}>
-              {TOOL_LABEL[it.tool] || it.tool}
-            </span>
-            {it.result?.row_count != null ? <span className="wb-sql-meta">{it.result.row_count} 行</span> : null}
-            {it.result?.ms != null ? <span className="wb-sql-meta">{it.result.ms} ms</span> : null}
-            <button
-              className="wb-copy"
-              title="复制 SQL"
-              onClick={() => navigator.clipboard?.writeText(it.sql || "")}
-            >
-              <Icon name="copy" size={12} />
-            </button>
-          </div>
-          <pre className="wb-sql-code">{it.sql || "—"}</pre>
-          {it.result?.ok === false ? (
-            <div className="wb-sql-err">{it.result.reason || it.result.suggestion || "执行失败"}</div>
-          ) : null}
-          {it.checks?.length ? (
-            <div className="wb-checks">
-              {it.checks.map((c: any, k: number) => (
-                <div key={k} className={"wb-check " + (c.passed ? "pass" : "fail")}>
-                  <span>{c.passed ? "✓" : "✗"}</span>
-                  <span className="wb-check-name">{c.name}</span>
-                  {c.detail ? <span className="wb-check-detail">{String(c.detail).slice(0, 90)}</span> : null}
-                </div>
-              ))}
+      {items.map((it, i) => {
+        const run = it.run;
+        const val = it.validate;
+        const failed =
+          run?.ok === false || val?.valid === false || (it.checks || []).some((c: any) => !c.passed);
+        const label =
+          it.tools.includes("validate_sql") && it.tools.includes("run_sql")
+            ? "SQL 护栏 + 执行查询"
+            : TOOL_LABEL[it.tools[it.tools.length - 1]] || it.tools[0];
+        const errText = run?.ok === false ? run.reason || run.suggestion : val?.valid === false ? val.reason || val.suggestion : "";
+        return (
+          <div key={i} className="wb-sql-card">
+            <div className="wb-sql-head">
+              <span className={"wb-badge " + (failed ? "bad" : "ok")}>{label}</span>
+              {run?.row_count != null ? <span className="wb-sql-meta">{run.row_count} 行</span> : null}
+              {run?.ms != null ? <span className="wb-sql-meta">{run.ms} ms</span> : null}
+              <button
+                className="wb-copy"
+                title="复制 SQL"
+                onClick={() => navigator.clipboard?.writeText(it.sql || "")}
+              >
+                <Icon name="copy" size={12} />
+              </button>
             </div>
-          ) : null}
-        </div>
-      ))}
+            <pre className="wb-sql-code">{it.sql}</pre>
+            {errText ? <div className="wb-sql-err">{errText}</div> : null}
+            {it.checks && it.checks.length ? (
+              <div className="wb-checks">
+                {it.checks.map((c: any, k: number) => (
+                  <div key={k} className={"wb-check " + (c.passed ? "pass" : "fail")}>
+                    <span>{c.passed ? "✓" : "✗"}</span>
+                    <span className="wb-check-name">{c.name}</span>
+                    {(c.passed ? checkHint(c.name) : c.detail || checkHint(c.name)) ? (
+                      <span className="wb-check-detail">
+                        {c.passed ? checkHint(c.name) : c.detail || checkHint(c.name)}
+                      </span>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            ) : val?.valid ? (
+              <div className="wb-checks">
+                <div className="wb-check pass">
+                  <span>✓</span>
+                  <span className="wb-check-name">护栏校验通过</span>
+                  <span className="wb-check-detail">只读 / 白名单 / 口径 / LIMIT 均通过</span>
+                </div>
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
     </div>
   );
 }

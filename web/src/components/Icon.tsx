@@ -2,6 +2,12 @@ import type { ReactNode } from "react";
 
 /** 统一图标集：全部 24×24 线性图标，stroke 用 currentColor，跟随主题色 */
 const PATHS: Record<string, ReactNode> = {
+  home: (
+    <>
+      <path d="M3 10.5 12 3l9 7.5" />
+      <path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5" />
+    </>
+  ),
   chat: <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />,
   dashboard: (
     <>
