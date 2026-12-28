@@ -108,9 +108,9 @@ def get_task(task_id: str) -> dict | None:
     return dict(row) if row else None
 
 
-def list_tasks(limit: int = 50, status: str | None = None,
-               keyword: str | None = None, date: str | None = None) -> list[dict]:
-    """任务列表：支持按状态 / 关键词（目标、技能、id）/ 创建日期（YYYY-MM-DD 本地日）筛选。"""
+def _task_filters(status: str | None, keyword: str | None,
+                  date: str | None) -> tuple[str, list]:
+    """任务筛选 WHERE 子句与参数：状态 / 关键词（目标、技能、id）/ 创建日期（YYYY-MM-DD 本地日）。"""
     where: list[str] = []
     args: list = []
     if status:
@@ -123,16 +123,21 @@ def list_tasks(limit: int = 50, status: str | None = None,
     if date:
         try:
             from datetime import datetime as _dt
-            start = _dt.strptime(date.strip(), "%Y-%m-%d").timestamp()
+            start_ts = _dt.strptime(date.strip(), "%Y-%m-%d").timestamp()
             where.append("created_at >= ? AND created_at < ?")
-            args += [start, start + 86400]
+            args += [start_ts, start_ts + 86400]
         except ValueError:
             pass
-    sql = "SELECT * FROM tasks"
-    if where:
-        sql += " WHERE " + " AND ".join(where)
-    sql += " ORDER BY created_at DESC LIMIT ?"
-    args.append(int(limit))
+    return (" WHERE " + " AND ".join(where)) if where else "", args
+
+
+def list_tasks(limit: int = 50, offset: int = 0, status: str | None = None,
+               keyword: str | None = None, date: str | None = None) -> list[dict]:
+    """任务列表（只读）：支持状态 / 关键词 / 日期筛选与 limit/offset 分页（按创建时间倒序，id 兜底稳定排序）。"""
+    where_sql, args = _task_filters(status, keyword, date)
+    sql = ("SELECT * FROM tasks" + where_sql
+           + " ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?")
+    args = [*args, int(limit), max(0, int(offset))]
     c = _conn()
     try:
         rows = c.execute(sql, args).fetchall()
@@ -144,6 +149,18 @@ def list_tasks(limit: int = 50, status: str | None = None,
         d["event_count"] = None   # 由上层按需补，列表页不逐条查事件表
         out.append(d)
     return out
+
+
+def count_tasks(status: str | None = None, keyword: str | None = None,
+                date: str | None = None) -> int:
+    """符合筛选条件的任务总数（分页 total 用）。"""
+    where_sql, args = _task_filters(status, keyword, date)
+    c = _conn()
+    try:
+        row = c.execute("SELECT COUNT(*) AS n FROM tasks" + where_sql, args).fetchone()
+    finally:
+        c.close()
+    return int(row["n"]) if row else 0
 
 
 def count_by_status() -> dict:

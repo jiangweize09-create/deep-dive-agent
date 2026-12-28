@@ -1691,10 +1691,108 @@ def test_chart_legend_and_units():
     print("[OK] 图表：图例 + 坐标轴中文名/单位（混合单位不误标）")
 
 
-def test_tasks_query_and_overview():
-    """工作台聚合与任务日志查询：真实筛选（状态/关键词/日期）、计数、/api/overview 与图表同源。"""
-    import asyncio
+def test_tasks_query_filters():
+    """任务列表筛选（store + GET /api/tasks）：状态 / 关键词 / 日期 + counts + 分页信息。"""
+    import datetime as _dt
 
+    import app.main as m
+    from app.config import settings
+    from app.observability import trace
+    from app.runtime import store
+
+    tmpdir = settings.root / "data" / "tmp"
+    tmpdir.mkdir(parents=True, exist_ok=True)
+    tdb = tmpdir / "tasks_filter_smoke.db"
+    tdb.unlink(missing_ok=True)
+    old = (trace.DB_PATH, store.DB_PATH)
+    trace.DB_PATH = store.DB_PATH = tdb
+    try:
+        store.init_db()
+        trace.init_db()
+        store.create_task(goal="GMV 跌了怎么分析", session_id="s1", thread_id="t1", task_id="t_done",
+                          skill="ecommerce-operations", status="succeeded")
+        store.create_task(goal="上个月订单量多少", session_id="s2", thread_id="t2", task_id="t_wait",
+                          skill="ecommerce-operations", status="waiting_approval")
+        store.create_task(goal="做一个 A/B 分析", session_id="s3", thread_id="t3", task_id="t_run",
+                          skill="ab-test-analysis", status="running")
+
+        assert [t["id"] for t in store.list_tasks(status="waiting_approval")] == ["t_wait"]
+        assert {t["id"] for t in store.list_tasks(keyword="GMV")} == {"t_done"}
+        assert [t["id"] for t in store.list_tasks(status="running")] == ["t_run"]
+        assert store.count_tasks(status="waiting_approval") == 1
+        assert store.count_tasks(keyword="GMV") == 1 and store.count_tasks() == 3
+        counts = store.count_by_status()
+        assert counts["waiting_approval"] == 1 and counts["succeeded"] == 1 and counts["running"] == 1
+        today = _dt.date.today().strftime("%Y-%m-%d")
+        assert len(store.list_tasks(date=today)) == 3
+        assert store.list_tasks(date="1999-01-01") == [] and store.count_tasks(date="1999-01-01") == 0
+
+        from fastapi.testclient import TestClient
+
+        with TestClient(m.app) as c:
+            r = c.get("/api/tasks?status=waiting_approval").json()
+            assert [x["id"] for x in r["tasks"]] == ["t_wait"] and r["counts"]["waiting_approval"] == 1
+            assert r["pagination"]["total"] == 1 and r["pagination"]["has_more"] is False
+            r2 = c.get("/api/tasks?keyword=A/B").json()
+            assert [x["id"] for x in r2["tasks"]] == ["t_run"]
+            r3 = c.get("/api/tasks?date=" + today).json()
+            assert len(r3["tasks"]) == 3 and r3["pagination"]["total"] == 3
+            r4 = c.get("/api/tasks?date=1999-01-01").json()
+            assert r4["tasks"] == [] and r4["pagination"]["total"] == 0
+    finally:
+        trace.DB_PATH, store.DB_PATH = old
+        tdb.unlink(missing_ok=True)
+    print("[OK] 任务日志筛选：状态/关键词/日期在 store 与 GET /api/tasks 生效，counts 与 total 正确")
+
+
+def test_tasks_pagination():
+    """任务列表分页（GET /api/tasks）：limit/offset、total、has_more、不重叠不遗漏、非法参数 422。"""
+    import app.main as m
+    from app.config import settings
+    from app.observability import trace
+    from app.runtime import store
+
+    tmpdir = settings.root / "data" / "tmp"
+    tmpdir.mkdir(parents=True, exist_ok=True)
+    tdb = tmpdir / "tasks_page_smoke.db"
+    tdb.unlink(missing_ok=True)
+    old = (trace.DB_PATH, store.DB_PATH)
+    trace.DB_PATH = store.DB_PATH = tdb
+    try:
+        store.init_db()
+        trace.init_db()
+        for i in range(5):
+            store.create_task(goal=f"分页测试任务 {i}", session_id="sp", thread_id=f"tp{i}",
+                              task_id=f"t_page_{i}", skill="general", status="succeeded")
+        store.create_task(goal="分页测试待审批", session_id="sp", thread_id="tpw",
+                          task_id="t_page_wait", skill="general", status="waiting_approval")
+
+        from fastapi.testclient import TestClient
+
+        with TestClient(m.app) as c:
+            p1 = c.get("/api/tasks?status=succeeded&limit=2&offset=0").json()
+            p2 = c.get("/api/tasks?status=succeeded&limit=2&offset=2").json()
+            p3 = c.get("/api/tasks?status=succeeded&limit=2&offset=4").json()
+            assert len(p1["tasks"]) == 2 and len(p2["tasks"]) == 2 and len(p3["tasks"]) == 1
+            assert p1["pagination"]["total"] == 5 and p1["pagination"]["has_more"] is True
+            assert p2["pagination"]["has_more"] is True and p3["pagination"]["has_more"] is False
+            ids = [x["id"] for x in p1["tasks"] + p2["tasks"] + p3["tasks"]]
+            assert len(ids) == 5 and len(set(ids)) == 5, f"分页结果重叠或遗漏：{ids}"
+            p_far = c.get("/api/tasks?status=succeeded&limit=2&offset=10").json()
+            assert p_far["tasks"] == [] and p_far["pagination"]["has_more"] is False
+            assert p_far["pagination"]["total"] == 5
+            p_wait = c.get("/api/tasks?status=waiting_approval&limit=1&offset=0").json()
+            assert p_wait["pagination"]["total"] == 1 and len(p_wait["tasks"]) == 1
+            assert c.get("/api/tasks?offset=-1").status_code == 422
+            assert c.get("/api/tasks?limit=0").status_code == 422
+    finally:
+        trace.DB_PATH, store.DB_PATH = old
+        tdb.unlink(missing_ok=True)
+    print("[OK] 任务列表分页：limit/offset 翻页 total/has_more 正确、结果不重叠不遗漏、非法参数 422")
+
+
+def test_overview_api():
+    """工作台只读汇总接口 GET /api/overview：计数、最近完成（真实耗时/tokens/结论）、最近产物、本周用量。"""
     import app.artifacts as artifacts
     import app.main as m
     import app.usage as usage
@@ -1704,7 +1802,7 @@ def test_tasks_query_and_overview():
 
     tmpdir = settings.root / "data" / "tmp"
     tmpdir.mkdir(parents=True, exist_ok=True)
-    tdb, adb, udb = tmpdir / "ov_smoke.db", tmpdir / "ov_art.db", tmpdir / "ov_usage.db"
+    tdb, adb, udb = tmpdir / "ov_tasks.db", tmpdir / "ov_art.db", tmpdir / "ov_usage.db"
     for f in (tdb, adb, udb):
         f.unlink(missing_ok=True)
     old = (trace.DB_PATH, store.DB_PATH, artifacts.DB_PATH, usage.DB_PATH)
@@ -1718,43 +1816,38 @@ def test_tasks_query_and_overview():
                           skill="ecommerce-operations", status="succeeded")
         trace.record_event("t_done", {"type": "final", "markdown": "## 结论\n**11 月 GMV 下滑**"})
         trace.record_event("t_done", {"type": "done", "ms": 4200, "usage": {"total_tokens": 1234}})
-        store.create_task(goal="上个月订单量多少", session_id="s2", thread_id="t2", task_id="t_wait",
+        store.create_task(goal="等待审批的目标", session_id="s2", thread_id="t2", task_id="t_wait",
                           skill="ecommerce-operations", status="waiting_approval")
-        store.create_task(goal="做一个 A/B 分析", session_id="s3", thread_id="t3", task_id="t_run",
+        store.create_task(goal="运行中的目标", session_id="s3", thread_id="t3", task_id="t_run",
                           skill="ab-test-analysis", status="running")
-
-        assert [t["id"] for t in store.list_tasks(status="waiting_approval")] == ["t_wait"]
-        assert {t["id"] for t in store.list_tasks(keyword="GMV")} == {"t_done"}
-        assert [t["id"] for t in store.list_tasks(status="running")] == ["t_run"]
-        counts = store.count_by_status()
-        assert counts["waiting_approval"] == 1 and counts["succeeded"] == 1 and counts["running"] == 1
-        import datetime as _dt
-        today = _dt.date.today().strftime("%Y-%m-%d")
-        assert len(store.list_tasks(date=today)) >= 3
-        assert store.list_tasks(date="1999-01-01") == []
-
+        artifacts.register_artifact("s1", "report", "11 月 GMV 异常归因报告",
+                                    "/api/report/r1", "/api/report/r1/excel", {"charts": 2})
         usage.record_usage("s1", 100, 20, 120, 2, 1500, ["run_sql"])
-        d = asyncio.run(m.overview())
-        assert d["counts"]["waiting_approval"] == 1 and d["counts"]["running"] == 1
-        comp = d["recent_completed"][0]
-        assert comp["id"] == "t_done" and comp["ms"] == 4200 and comp["tokens"] == 1234
-        assert "GMV" in comp["summary"] and "#" not in comp["summary"]
-        assert d["week_usage"]["totals"]["count"] == 1
 
         from fastapi.testclient import TestClient
 
         with TestClient(m.app) as c:
-            r = c.get("/api/tasks?status=waiting_approval").json()
-            assert [x["id"] for x in r["tasks"]] == ["t_wait"] and r["counts"]["waiting_approval"] == 1
-            r2 = c.get("/api/tasks?keyword=A/B").json()
-            assert [x["id"] for x in r2["tasks"]] == ["t_run"]
             ov = c.get("/api/overview").json()
-            assert ov["recent_completed"][0]["id"] == "t_done"
+            assert ov["ok"] is True
+            assert ov["counts"]["running"] == 1 and ov["counts"]["waiting_approval"] == 1
+            assert ov["counts"]["succeeded"] == 1
+            comp = ov["recent_completed"][0]
+            assert comp["id"] == "t_done" and comp["ms"] == 4200 and comp["tokens"] == 1234
+            assert comp["skill_name"] == "电商经营"
+            assert "GMV" in comp["summary"] and "#" not in comp["summary"] and "\n" not in comp["summary"]
+            art = ov["recent_artifacts"][0]
+            assert art["title"] == "11 月 GMV 异常归因报告" and art["url"] == "/api/report/r1"
+            assert art["excel_url"] == "/api/report/r1/excel"
+            wk = ov["week_usage"]
+            assert wk["totals"]["count"] == 1 and wk["totals"]["tokens"] == 120
+            assert wk["tools"][0]["name"] == "run_sql"
+            # 只读：调用后任务数不变
+            assert store.count_tasks() == 3
     finally:
         trace.DB_PATH, store.DB_PATH, artifacts.DB_PATH, usage.DB_PATH = old
         for f in (tdb, adb, udb):
             f.unlink(missing_ok=True)
-    print("[OK] 任务日志查询与工作台聚合：状态/关键词/日期筛选、计数、真实耗时/tokens/结论、本周用量")
+    print("[OK] 工作台接口：/api/overview 返回真实计数/最近完成(耗时+tokens+结论)/最近产物/本周用量，且只读")
 
 
 if __name__ == "__main__":
@@ -1837,5 +1930,7 @@ if __name__ == "__main__":
     test_task_credentials_not_stored()
     test_chat_task_cancel()
     test_chart_legend_and_units()
-    test_tasks_query_and_overview()
+    test_tasks_query_filters()
+    test_tasks_pagination()
+    test_overview_api()
     print("\n全部冒烟测试通过 ✔")

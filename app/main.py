@@ -580,14 +580,26 @@ async def tasks_create(req: TaskCreateRequest):
 
 @app.get("/api/tasks")
 async def tasks_list(limit: int = Query(50, ge=1, le=200),
+                     offset: int = Query(0, ge=0),
                      status: str | None = Query(None),
                      keyword: str | None = Query(None),
                      date: str | None = Query(None)):
-    """任务列表：支持 status / keyword / date 过滤，并附带各状态计数（角标/工作台复用）。"""
+    """任务列表（只读）：status / keyword / date 筛选 + limit/offset 分页；附各状态计数与分页信息。"""
     from .runtime import store
 
-    tasks = store.list_tasks(limit, status=status, keyword=keyword, date=date)
-    return {"ok": True, "tasks": tasks, "counts": store.count_by_status()}
+    tasks = store.list_tasks(limit, offset=offset, status=status, keyword=keyword, date=date)
+    total = store.count_tasks(status=status, keyword=keyword, date=date)
+    return {
+        "ok": True,
+        "tasks": tasks,
+        "counts": store.count_by_status(),
+        "pagination": {
+            "total": total,
+            "limit": int(limit),
+            "offset": int(offset),
+            "has_more": int(offset) + len(tasks) < total,
+        },
+    }
 
 
 def _plain_summary(md: str, limit: int = 160) -> str:
