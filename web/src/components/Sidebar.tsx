@@ -62,39 +62,6 @@ function fmtTime(ts?: number): string {
   return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-function useModelStatus() {
-  const [live, setLive] = useState(false);
-  const [model, setModel] = useState("");
-  useEffect(() => {
-    const load = () => {
-      let prof: any = null;
-      try {
-        const list = JSON.parse(localStorage.getItem("xihuang_llm_profiles_v1") || "[]");
-        if (Array.isArray(list)) prof = list.find((x: any) => x?.active) || null;
-      } catch {
-        /* ignore */
-      }
-      if (prof?.model) {
-        setLive(true);
-        setModel(prof.model);
-        return;
-      }
-      fetch("/api/health")
-        .then((r) => r.json())
-        .then((h) => {
-          setLive(!!h.live_env);
-          setModel(h.live_model || "");
-        })
-        .catch(() => {});
-    };
-    load();
-    const onChange = () => load();
-    window.addEventListener("llm-profile-changed", onChange);
-    return () => window.removeEventListener("llm-profile-changed", onChange);
-  }, []);
-  return { live, model };
-}
-
 export default function Sidebar({
   page,
   settingsTab = "memory",
@@ -121,7 +88,6 @@ export default function Sidebar({
   onToggleCollapse: () => void;
 }) {
   const inSettings = page === "settings";
-  const { live, model } = useModelStatus();
   const waitingCount = useWaitingCount();
 
   return (
@@ -249,23 +215,6 @@ export default function Sidebar({
         </>
       )}
 
-      <div className="side-foot wb-side-foot">
-        {!collapsed ? (
-          <div
-            className={"wb-model-status " + (live ? "live" : "demo")}
-            title={live ? `live 模型：${model || "已配置"}` : "演示模式（未配置模型）"}
-          >
-            <span className="wb-status-dot" />
-            <span className="wb-status-text">{live ? `LIVE · ${model || "已配置"}` : "DEMO · 演示模式"}</span>
-          </div>
-        ) : (
-          <span
-            className={"wb-status-dot " + (live ? "live" : "demo")}
-            title={live ? `LIVE · ${model || "已配置"}` : "DEMO · 演示模式"}
-            style={{ margin: "0 auto" }}
-          />
-        )}
-      </div>
     </aside>
   );
 }

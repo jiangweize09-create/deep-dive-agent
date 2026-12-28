@@ -26,7 +26,6 @@ const PAGE_TITLES: Record<PageKey, string> = {
   settings: "设置",
 };
 
-const LS_THEME = "xihuang_theme_v1";
 const LS_SIDEBAR = "xihuang_sidebar_collapsed_v1";
 const LS_RIGHT = "xihuang_right_open_v1";
 const PAGES: PageKey[] = ["overview", "chat", "tasks", "dashboard", "data", "skills", "memory", "reports", "settings"];
@@ -39,14 +38,6 @@ function initialPage(): PageKey {
 export default function App() {
   const [page, setPage] = useState<PageKey>(initialPage);
   const [settingsTab, setSettingsTab] = useState<import("./components/Sidebar").SettingsTab>("memory");
-  // 浅色白底为默认；只有用户显式切到深色并记住时才用深色
-  const [dark, setDark] = useState(() => {
-    try {
-      return localStorage.getItem(LS_THEME) === "dark";
-    } catch {
-      return false;
-    }
-  });
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
     try {
       return localStorage.getItem(LS_SIDEBAR) === "1";
@@ -64,15 +55,6 @@ export default function App() {
   const chat = useChat();
   // 工作台 / 角标跳转到任务页时携带的预设（状态筛选或定位某个任务）
   const [tasksPreset, setTasksPreset] = useState<{ status?: string | null; taskId?: string | null; nonce: number } | null>(null);
-
-  useEffect(() => {
-    document.body.classList.toggle("dark", dark);
-    try {
-      localStorage.setItem(LS_THEME, dark ? "dark" : "light");
-    } catch {
-      /* 隐私模式 */
-    }
-  }, [dark]);
 
   useEffect(() => {
     try {
@@ -140,8 +122,6 @@ export default function App() {
       />
       <main className="main">
         <Topbar
-          dark={dark}
-          onToggleTheme={() => setDark((d) => !d)}
           title={topbarTitle}
           page={page}
           rightOpen={rightOpen}

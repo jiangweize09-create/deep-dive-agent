@@ -18,15 +18,11 @@ function loadProfiles(): Profile[] {
 }
 
 export default function Topbar({
-  dark,
-  onToggleTheme,
   title = "Deep Dive · AI 数据助理",
   page,
   onToggleRight,
   rightOpen,
 }: {
-  dark: boolean;
-  onToggleTheme: () => void;
   title?: string;
   page?: string;
   onToggleRight?: () => void;
@@ -218,9 +214,6 @@ export default function Topbar({
           ) : null}
         </div>
 
-        <button className="tb-btn" title={dark ? "切换浅色模式" : "切换深色模式"} onClick={onToggleTheme}>
-          <Icon name={dark ? "sun" : "moon"} size={16} />
-        </button>
       </div>
     </header>
   );
