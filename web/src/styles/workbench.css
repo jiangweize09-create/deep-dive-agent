@@ -5,23 +5,23 @@
    ============================================================ */
 
 body {
-  --bg: #f6f6fb;            /* 页面底色：极浅灰紫，面板才是纯白 */
+  --bg: #f7f7f8;            /* 页面底色：中性极浅灰；面板为纯白 */
   --panel: #ffffff;
   --bar-bg: #ffffff;
-  --line: #e6e4f0;
-  --line-2: #efedf6;
-  --text: #1e2030;
-  --muted: #666b7d;
-  --faint: #9a9db0;
-  --accent: #7c3aed;        /* 紫色主色：仅用于图标/标签/选中/主按钮 */
-  --accent-weak: rgba(124, 58, 237, 0.08);
-  --accent-deep: #5b21b6;
+  --line: #e6e7eb;
+  --line-2: #f0f1f4;
+  --text: #1f2229;          /* 深灰近黑正文 */
+  --muted: #5f6472;
+  --faint: #9699a4;
+  --accent: #7c3aed;        /* 紫色仅作点缀：选中/按钮/链接/技能标签/图标 */
+  --accent-weak: rgba(124, 58, 237, 0.07);
+  --accent-deep: #4c1d95;
   --ok: #12b76a;
   --warn: #b25e09;
   --bad: #e5484d;
-  --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.05), 0 8px 24px rgba(16, 24, 40, 0.06);
-  --code-bg: #f5f3fb;      /* 浅色代码块：淡紫底深字 */
-  --code-text: #33304a;
+  --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.04), 0 6px 20px rgba(16, 24, 40, 0.05);
+  --code-bg: #f4f4f6;      /* 代码块：中性浅灰底深字 */
+  --code-text: #2b2d36;
 }
 
 /* 可选深色主题（用户手动切到深色时才生效） */
@@ -75,17 +75,14 @@ body.dark {
 
 .wb-new {
   height: 36px; width: 100%; display: flex; align-items: center; justify-content: center; gap: 6px;
-  margin-bottom: 12px; border: 1px solid rgba(124, 58, 237, 0.28); border-radius: 10px;
-  background: linear-gradient(135deg, rgba(124, 58, 237, 0.12), rgba(124, 58, 237, 0.04));
+  margin-bottom: 12px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--panel);
   color: var(--text); font-size: 13px; font-weight: 600; cursor: pointer;
   transition: all .15s;
 }
-.wb-new:hover { border-color: var(--accent); background: var(--accent-weak); box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.08); }
-body.dark .wb-new {
-  border-color: rgba(167, 139, 250, 0.35);
-  background: linear-gradient(135deg, rgba(139, 92, 246, 0.28), rgba(88, 28, 135, 0.28));
-}
-body.dark .wb-new:hover { box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.12); }
+.wb-new svg { color: var(--accent); }
+.wb-new:hover { border-color: var(--accent); background: var(--accent-weak); }
+body.dark .wb-new { border-color: rgba(167, 139, 250, 0.35); background: rgba(139, 92, 246, 0.10); }
 .sidebar.wb-side.collapsed .wb-new { padding: 0; }
 
 .wb-side .snav { padding: 0; }
@@ -295,11 +292,10 @@ body.dark .wb-new:hover { box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.12); }
   .wb-topbar-center { justify-content: flex-start; overflow: hidden; }
   .right-panel.wb-right {
     position: fixed; top: 0; right: 0; bottom: 0; z-index: 70; width: 360px; min-width: 320px; max-width: 86vw;
-    box-shadow: -10px 0 30px rgba(31, 27, 60, 0.16);
+    box-shadow: -8px 0 28px rgba(0, 0, 0, 0.10);
   }
   .right-backdrop {
-    display: block; position: fixed; inset: 0; z-index: 65; background: rgba(31, 27, 60, 0.22);
-    backdrop-filter: blur(1px);
+    display: block; position: fixed; inset: 0; z-index: 65; background: rgba(0, 0, 0, 0.10);
   }
 }
 @media (max-width: 900px) {
@@ -312,3 +308,18 @@ body.dark .wb-new:hover { box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.12); }
   .wb-tb-title { max-width: 120px; flex-basis: 120px; }
   .wb-ds-picker select { max-width: 96px; }
 }
+
+
+/* ---------- 紫色只作点缀：正文与大块底保持白/浅灰 ---------- */
+body .final-md blockquote {
+  border-left-color: var(--line);
+  background: var(--bg);
+}
+body .mem-key-label {
+  color: var(--text); background: var(--bg); border: 1px solid var(--line);
+}
+body .report-card { background: var(--bg); }
+body .rc-btn { color: var(--text); }
+body .mchip { background: var(--bg); color: var(--text); border: 1px solid var(--line); }
+body .usage-tool-bar span { background: #9ca0ae; }
+body.dark .usage-tool-bar span { background: #6b7385; }
