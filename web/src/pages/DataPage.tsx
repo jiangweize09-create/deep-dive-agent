@@ -163,7 +163,7 @@ export default function DataPage({ active, onAsk }: { active: boolean; onAsk: (q
 
             {draft ? (
               <div style={{ borderTop: "1px solid var(--line-2)", paddingTop: 10, marginTop: 8 }}>
-                <div style={{ fontSize: 12.5, marginBottom: 6 }}>
+                <div style={{ fontSize: 13, marginBottom: 6 }}>
                   待确认：<b>{draft.table}</b> · {Number(draft.rows || 0).toLocaleString()} 行 ·{" "}
                   {(draft.columns || []).length} 列
                   {(draft.pii_columns || []).length ? ` · PII ${draft.pii_columns.join("、")}` : ""}

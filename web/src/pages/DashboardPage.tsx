@@ -112,11 +112,11 @@ function scatterOption(d: any) {
     },
     xAxis: {
       type: "value", name: d.x_label, nameTextStyle: { color: KEY.faint, fontSize: 11 },
-      axisLabel: { color: KEY.faint, fontSize: 10 }, splitLine: { lineStyle: { color: KEY.grid } },
+      axisLabel: { color: KEY.faint, fontSize: 11 }, splitLine: { lineStyle: { color: KEY.grid } },
     },
     yAxis: {
       type: "value", name: d.y_label, nameTextStyle: { color: KEY.faint, fontSize: 11 },
-      axisLabel: { color: KEY.faint, fontSize: 10 }, splitLine: { lineStyle: { color: KEY.grid } },
+      axisLabel: { color: KEY.faint, fontSize: 11 }, splitLine: { lineStyle: { color: KEY.grid } },
     },
     series: [{
       type: "scatter", symbolSize: 7,
@@ -139,11 +139,11 @@ function crossOption(d: any, grouped: boolean) {
     xAxis: {
       type: "category", data: d.dims,
       axisLine: { lineStyle: { color: KEY.line } }, axisTick: { show: false },
-      axisLabel: { color: KEY.faint, fontSize: 10, interval: 0 },
+      axisLabel: { color: KEY.faint, fontSize: 11, interval: 0 },
     },
     yAxis: {
       type: "value",
-      axisLabel: { color: KEY.faint, fontSize: 10, formatter: (v: number) => (v >= 10000 ? (v / 10000).toFixed(0) + "万" : v) },
+      axisLabel: { color: KEY.faint, fontSize: 11, formatter: (v: number) => (v >= 10000 ? (v / 10000).toFixed(0) + "万" : v) },
       splitLine: { lineStyle: { color: KEY.grid } },
     },
     series: (d.series || []).map((s: any, i: number) => ({
@@ -165,11 +165,11 @@ function barOption(rows: any[]) {
     xAxis: {
       type: "category", data: rows.map((r) => r.name),
       axisLine: { lineStyle: { color: KEY.line } }, axisTick: { show: false },
-      axisLabel: { color: KEY.faint, fontSize: 10, interval: 0 },
+      axisLabel: { color: KEY.faint, fontSize: 11, interval: 0 },
     },
     yAxis: {
       type: "value",
-      axisLabel: { color: KEY.faint, fontSize: 10, formatter: (v: number) => (v >= 10000 ? (v / 10000).toFixed(0) + "万" : v) },
+      axisLabel: { color: KEY.faint, fontSize: 11, formatter: (v: number) => (v >= 10000 ? (v / 10000).toFixed(0) + "万" : v) },
       splitLine: { lineStyle: { color: KEY.grid } },
     },
     series: [{ type: "bar", data: rows.map((r) => r.value), barMaxWidth: 26, itemStyle: { color: KEY.accent, borderRadius: [4, 4, 0, 0] } }],

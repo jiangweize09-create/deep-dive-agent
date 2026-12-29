@@ -4,6 +4,7 @@ import { LogoMark } from "../components/Logo";
 import AssistantMessage from "../components/AssistantMessage";
 import ErrorBoundary from "../components/ErrorBoundary";
 import { LS_SKILL_LOCK } from "../components/SkillPicker";
+import ModelPicker from "../components/ModelPicker";
 import RightPanel from "../components/RightPanel";
 import type { useChat } from "../hooks/useChat";
 
@@ -745,6 +746,8 @@ export default function ChatPage({
                 >
                   <Icon name="clip" size={14} />
                 </button>
+                <span className="ct-sep" />
+                <ModelPicker />
               </div>
               <div className="ct-right">
                 <button

@@ -115,9 +115,11 @@ export default function Sidebar({
 
       {inSettings ? (
         <>
-          <button className="btn-back" onClick={() => onNavigate("chat")} title="返回对话">
-            <Icon name="caret" size={13} />
-            {!collapsed ? "返回对话" : null}
+          <button className="wb-back-btn" onClick={() => onNavigate("chat")} title="返回对话">
+            <span className="wb-back-ico">
+              <Icon name="caret" size={14} />
+            </span>
+            {!collapsed ? <span>返回对话</span> : null}
           </button>
           <nav className="snav" id="snav">
             <div>
