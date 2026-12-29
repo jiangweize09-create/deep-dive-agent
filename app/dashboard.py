@@ -76,6 +76,18 @@ def _q(ident: str) -> str:
     return '"' + str(ident).replace('"', '""') + '"'
 
 
+def _ts_expr(col_sql: str) -> str:
+    """时间列归一成 TIMESTAMP 的 SQL：TRY_CAST 不支持 '2026-11' 这类月度字符串，需补 '-01' 兜底。"""
+    s = f"CAST({col_sql} AS VARCHAR)"
+    return (
+        f"COALESCE(TRY_CAST({col_sql} AS TIMESTAMP), "
+        f"CASE WHEN regexp_matches({s}, '^\\d{{4}}[-/.]\\d{{1,2}}$') "
+        f"THEN TRY_CAST(replace(replace({s}, '/', '-'), '.', '-') || '-01' AS TIMESTAMP) "
+        f"WHEN regexp_matches({s}, '^\\d{{4}}年\\d{{1,2}}月$') "
+        f"THEN TRY_CAST(replace(replace({s}, '年', '-'), '月', '') || '-01' AS TIMESTAMP) END)"
+    )
+
+
 # 一条 SQL 同时算本期与上期的 8 个基数，环比在 Python 侧算。
 # WHERE 已把范围收在 [上期起, 本期止)，所以 >=cur_start 即本期、<cur_start 即上期。
 _KPI_SQL = """
@@ -271,7 +283,7 @@ def _eligible_sources() -> list[dict[str, Any]]:
 
 def _anchor_from(table: str, col: str) -> dt.date:
     """上传表的锚点：时间列最大值所在月份。TRY_CAST 兼容字符串日期列。"""
-    _, rows = query(f"SELECT MAX(TRY_CAST({_q(col)} AS TIMESTAMP)) FROM {_q(table)}")
+    _, rows = query(f"SELECT MAX({_ts_expr(_q(col))}) FROM {_q(table)}")
     last = rows[0][0]
     if last is None:
         raise ValueError(f"表 {table} 的时间列「{col}」没有可解析的日期值")
@@ -308,8 +320,8 @@ def _build_upload_dashboard(range_key: str, table: str,
 
     # TRY_CAST 一次归一：时间列无论是 TIMESTAMP 还是 ISO 字符串都统一成 ts；
     # 窗口过滤收在 [上期起, 本期止)，>=cs 即本期、<cs 即上期，与内置看板同构。
-    base = (f"SELECT TRY_CAST({T} AS TIMESTAMP) AS ts, {A} AS amt FROM {TBL} "
-            f"WHERE TRY_CAST({T} AS TIMESTAMP) IS NOT NULL")
+    base = (f"SELECT {_ts_expr(T)} AS ts, {A} AS amt FROM {TBL} "
+            f"WHERE {_ts_expr(T)} IS NOT NULL")
 
     _, kpi_rows = query(f"""
         SELECT
@@ -380,7 +392,7 @@ def _build_upload_dashboard(range_key: str, table: str,
         _, rows = query(f"""
             SELECT COALESCE(CAST(dim AS VARCHAR), '（空）') AS name,
                    COALESCE(SUM(amt), 0) AS value, COUNT(*) AS c
-            FROM (SELECT TRY_CAST({T} AS TIMESTAMP) AS ts, {A} AS amt, {_q(dim)} AS dim
+            FROM (SELECT {_ts_expr(T)} AS ts, {A} AS amt, {_q(dim)} AS dim
                   FROM {TBL})
             WHERE ts >= TIMESTAMP '{cs}' AND ts < TIMESTAMP '{ce}'
             GROUP BY 1 ORDER BY 2 DESC
@@ -463,8 +475,8 @@ def _render_spec_dashboard(range_key: str, entry: dict[str, Any],
         uniq = sorted({c for c in extra_cols if c and c != "*"})
         mapping = {c: f"c_{i}" for i, c in enumerate(uniq)}
         sel = (", " + ", ".join(f'{_q(c)} AS "{m}"' for c, m in mapping.items())) if uniq else ""
-        sql = (f"SELECT TRY_CAST({T} AS TIMESTAMP) AS ts{sel} FROM {TBL} "
-               f"WHERE TRY_CAST({T} AS TIMESTAMP) IS NOT NULL")
+        sql = (f"SELECT {_ts_expr(T)} AS ts{sel} FROM {TBL} "
+               f"WHERE {_ts_expr(T)} IS NOT NULL")
         return sql, mapping
 
     # ---- KPI：一条 SQL 同时算全部 KPI 的当期与上期（>=cs 本期 / <cs 上期，窗口 [ps, ce)）----
@@ -512,9 +524,9 @@ def _render_spec_dashboard(range_key: str, entry: dict[str, Any],
     _, trend_rows = query(f"""
         SELECT strftime(ts, '%Y-%m') AS month,
                COALESCE(SUM("amt"), 0) AS v, COUNT(*) AS c
-        FROM (SELECT TRY_CAST({T} AS TIMESTAMP) AS ts
+        FROM (SELECT {_ts_expr(T)} AS ts
               {", " + _q(acol) + " AS amt" if acol else ""}
-              FROM {TBL} WHERE TRY_CAST({T} AS TIMESTAMP) IS NOT NULL)
+              FROM {TBL} WHERE {_ts_expr(T)} IS NOT NULL)
         WHERE ts >= TIMESTAMP '{cs}' AND ts < TIMESTAMP '{ce}'
         GROUP BY 1 ORDER BY 1
     """)
@@ -551,14 +563,14 @@ def _render_spec_dashboard(range_key: str, entry: dict[str, Any],
             m = c.get("metric") or {}
             m_agg, m_col = m.get("agg", "COUNT"), m.get("column", "*")
             e = "COUNT(*)" if m_col == "*" else _agg_expr(m_agg, "mcol")
-            sub_select = (f"TRY_CAST({T} AS TIMESTAMP) AS ts, {_q(c['dim'])} AS dim, "
+            sub_select = (f"{_ts_expr(T)} AS ts, {_q(c['dim'])} AS dim, "
                           f"{_q(c['dim2'])} AS dim2"
                           + ("" if m_col == "*" else f", {_q(m_col)} AS mcol"))
             _, x_rows = query(f"""
                 SELECT COALESCE(CAST(dim AS VARCHAR), '（空）'),
                        COALESCE(CAST(dim2 AS VARCHAR), '（空）'), {e}
                 FROM (SELECT {sub_select} FROM {TBL}
-                      WHERE TRY_CAST({T} AS TIMESTAMP) IS NOT NULL)
+                      WHERE {_ts_expr(T)} IS NOT NULL)
                 WHERE ts >= TIMESTAMP '{cs}' AND ts < TIMESTAMP '{ce}'
                 GROUP BY 1, 2
             """)
@@ -587,14 +599,14 @@ def _render_spec_dashboard(range_key: str, entry: dict[str, Any],
         m_agg, m_col = m.get("agg", "COUNT"), m.get("column", "*")
         # 子查询把度量列统一别名为 mcol，外层聚合只引用别名（COUNT(*) 不需要列）
         e = "COUNT(*)" if m_col == "*" else _agg_expr(m_agg, "mcol")
-        sub_select = (f"TRY_CAST({T} AS TIMESTAMP) AS ts, {_q(c['dim'])} AS dim"
+        sub_select = (f"{_ts_expr(T)} AS ts, {_q(c['dim'])} AS dim"
                       + ("" if m_col == "*" else f", {_q(m_col)} AS mcol"))
         limit = int(c.get("limit") or 10)
         _, d_rows = query(f"""
             SELECT COALESCE(CAST(dim AS VARCHAR), '（空）') AS name,
                    {e} AS value
             FROM (SELECT {sub_select} FROM {TBL}
-                  WHERE TRY_CAST({T} AS TIMESTAMP) IS NOT NULL)
+                  WHERE {_ts_expr(T)} IS NOT NULL)
             WHERE ts >= TIMESTAMP '{cs}' AND ts < TIMESTAMP '{ce}'
             GROUP BY 1 ORDER BY 2 DESC
             LIMIT {limit}

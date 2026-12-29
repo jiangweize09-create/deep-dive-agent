@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import Select from "../components/Select";
 
 const LS_PROFILES = "xihuang_llm_profiles_v1";
 
@@ -133,24 +134,22 @@ export default function LlmPage({ active }: { active: boolean }) {
               {editing === "new" ? "新建配置" : "编辑配置"}
               <span className="pg-card-sub">{PRESETS[form.vendor]?.hint || ""}</span>
             </div>
-            <label className="pg-field">
+            <div className="pg-field">
               <span>厂商</span>
-              <select
+              <Select
+                className="sel-block"
                 value={form.vendor}
-                onChange={(e) => {
-                  const v = e.target.value;
+                ariaLabel="厂商"
+                onChange={(v) => {
                   set({
                     vendor: v,
                     baseUrl: PRESETS[v]?.baseUrl || "",
                     model: PRESETS[v]?.models?.[0] || "",
                   });
                 }}
-              >
-                {Object.entries(PRESETS).map(([k, p]) => (
-                  <option key={k} value={k}>{p.label}</option>
-                ))}
-              </select>
-            </label>
+                options={Object.entries(PRESETS).map(([k, p]) => ({ value: k, label: p.label }))}
+              />
+            </div>
             <label className="pg-field">
               <span>名称</span>
               <input value={form.name} onChange={(e) => set({ name: e.target.value })} placeholder="如：DeepSeek 主力" />

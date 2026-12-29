@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import DraftPanel, { type Draft } from "../components/DraftPanel";
 
 type Table = { name: string; display?: string; rows?: number; column_count?: number; pii_columns?: string[]; uploaded_at?: string };
 type Doc = { name: string; size_kb: number; uploaded_at: string };
@@ -10,7 +11,8 @@ export default function DataPage({ active, onAsk }: { active: boolean; onAsk: (q
   const [docs, setDocs] = useState<Doc[]>([]);
   const [reports, setReports] = useState<Report[]>([]);
   const [totals, setTotals] = useState<any>({});
-  const [draft, setDraft] = useState<any>(null);
+  const [drafts, setDrafts] = useState<Draft[]>([]);
+  const [dropOver, setDropOver] = useState(false);
   const [busy, setBusy] = useState(false);
   const [specBusy, setSpecBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState("");
@@ -51,7 +53,7 @@ export default function DataPage({ active, onAsk }: { active: boolean; onAsk: (q
         setMsg(`已入知识库：${f.name}`);
         await load();
       } else {
-        setDraft(d); // 数据文件需要确认表名后才入库
+        setDrafts((ds) => [...ds, { ...d, filename: f.name }]); // 数据文件走统一确认面板后才入库
       }
     } catch (e: any) {
       setMsg("上传失败：" + e.message);
@@ -60,30 +62,21 @@ export default function DataPage({ active, onAsk }: { active: boolean; onAsk: (q
     }
   }
 
-  async function confirmDraft() {
-    if (!draft) return;
-    setBusy(true);
-    try {
-      const r = await fetch("/api/upload/confirm", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ draft_id: draft.draft_id, table: draft.table }),
-      });
-      const d = await r.json();
-      if (!r.ok) {
-        setMsg("入库失败：" + (d.detail?.reason || `HTTP ${r.status}`));
-        return;
+  // 数据页也支持 Ctrl+V 粘贴文件（拖拽区 / 任意位置粘贴均可）
+  const onFileRef = useRef<(f: File) => Promise<void>>(onFile);
+  onFileRef.current = onFile;
+  useEffect(() => {
+    if (!active) return;
+    const onPaste = (e: ClipboardEvent) => {
+      const files = Array.from(e.clipboardData?.files || []);
+      if (files.length) {
+        e.preventDefault();
+        for (const f of files) void onFileRef.current(f);
       }
-      setDraft(null);
-      setMsg(
-        `已入库 ${d.table} · ${Number(d.rows || 0).toLocaleString()} 行` +
-        (d.spec_pending ? " · AI 正在生成看板（约 5~15 秒），完成后到「看板」页顶部切换数据源查看" : "")
-      );
-      await load();
-    } finally {
-      setBusy(false);
-    }
-  }
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [active]);
 
   async function remove(name: string) {
     if (!confirm(`删除「${name}」？删除后 Agent 将不能再查询或检索它。`)) return;
@@ -145,37 +138,60 @@ export default function DataPage({ active, onAsk }: { active: boolean; onAsk: (q
               上传文件
               <span className="pg-card-sub">CSV / Excel → 确认后入库可查；Word / PDF → 进知识库</span>
             </div>
-            <div className="src-drop" onClick={() => fileRef.current?.click()}>
-              <div className="src-drop-main">{busy ? "处理中…" : "拖拽或点击选择文件"}</div>
-              <div className="src-drop-sub">数据文件会在下方出现确认条，确认表名与字段即入库</div>
+            <div
+              className={"src-drop" + (dropOver ? " drag-over" : "")}
+              data-testid="data-drop-zone"
+              onClick={() => fileRef.current?.click()}
+              onDragEnter={(e) => {
+                e.preventDefault();
+                setDropOver(true);
+              }}
+              onDragOver={(e) => {
+                e.preventDefault();
+                if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+                setDropOver(true);
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropOver(false);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setDropOver(false);
+                const files = Array.from(e.dataTransfer.files || []);
+                for (const f of files) void onFile(f);
+              }}
+            >
+              <div className="src-drop-main">{busy ? "处理中…" : dropOver ? "松开鼠标即可上传" : "拖拽或点击选择文件"}</div>
+              <div className="src-drop-sub">数据文件会在下方出现确认面板，自动识别时间/金额列，一键确认入库</div>
             </div>
             <input
               ref={fileRef}
               type="file"
               hidden
+              multiple
               accept=".csv,.xlsx,.txt,.md,.json,.docx,.pptx,.pdf"
               onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) void onFile(f);
+                for (const f of Array.from(e.target.files || [])) void onFile(f);
                 e.target.value = "";
               }}
             />
 
-            {draft ? (
-              <div style={{ borderTop: "1px solid var(--line-2)", paddingTop: 10, marginTop: 8 }}>
-                <div style={{ fontSize: 13, marginBottom: 6 }}>
-                  待确认：<b>{draft.table}</b> · {Number(draft.rows || 0).toLocaleString()} 行 ·{" "}
-                  {(draft.columns || []).length} 列
-                  {(draft.pii_columns || []).length ? ` · PII ${draft.pii_columns.join("、")}` : ""}
-                </div>
-                <div className="pg-actions" style={{ padding: 0 }}>
-                  <button className="btn-primary" onClick={() => void confirmDraft()} disabled={busy}>
-                    确认入库
-                  </button>
-                  <button className="btn-db-ghost" onClick={() => setDraft(null)}>取消</button>
-                </div>
-              </div>
-            ) : null}
+            {drafts.map((d) => (
+              <DraftPanel
+                key={d.draft_id}
+                draft={d}
+                onConfirmed={(att) => {
+                  setDrafts((ds) => ds.filter((x) => x.draft_id !== d.draft_id));
+                  setMsg(
+                    `已入库 ${att.table} · ${Number(att.rows || 0).toLocaleString()} 行` +
+                    `（时间列与金额列已保存）· AI 正在后台生成看板，稍后到「看板」页顶部切换数据源查看`
+                  );
+                  void load();
+                }}
+                onCancel={() => setDrafts((ds) => ds.filter((x) => x.draft_id !== d.draft_id))}
+              />
+            ))}
 
             {msg ? <div className="pg-note">{msg}</div> : null}
           </div>

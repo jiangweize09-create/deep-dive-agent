@@ -3,7 +3,9 @@ import Icon from "../components/Icon";
 import { LogoMark } from "../components/Logo";
 import AssistantMessage from "../components/AssistantMessage";
 import ErrorBoundary from "../components/ErrorBoundary";
-import { LS_SKILL_LOCK } from "../components/SkillPicker";
+import DraftPanel, { type Draft } from "../components/DraftPanel";
+import SkillPicker, { LS_SKILL_LOCK } from "../components/SkillPicker";
+import DataSourcePicker from "../components/DataSourcePicker";
 import ModelPicker from "../components/ModelPicker";
 import RightPanel from "../components/RightPanel";
 import type { useChat } from "../hooks/useChat";
@@ -18,18 +20,6 @@ type Profile = {
   apiKey: string;
   model: string;
   active?: boolean;
-};
-
-/** 上传草稿：数据文件解析结果，确认后才入库（HITL） */
-type Draft = {
-  draft_id: string;
-  table: string;
-  filename: string;
-  rows: number;
-  columns: { name: string; type: string; pii?: boolean; sample?: unknown[] }[];
-  pii_columns?: string[];
-  roles_guess?: { time: string | null; amount: string | null; dims: string[] };
-  warnings?: string[];
 };
 
 /** 输入框上方的附件 chip：状态机 uploading → pending → ready / doc / error */
@@ -96,128 +86,6 @@ const CHIP_LABEL: Record<Chip["status"], string> = {
   error: "失败",
 };
 
-/** 数据文件草稿确认面板（HITL）：核对表名 + 标注时间/金额/维度列后入库 */
-function DraftPanel({
-  draft,
-  onConfirmed,
-  onCancel,
-}: {
-  draft: Draft;
-  onConfirmed: (att: { kind: "data"; table: string; rows?: number; file: string }) => void;
-  onCancel: () => void;
-}) {
-  const [table, setTable] = useState(draft.table);
-  const [time, setTime] = useState(draft.roles_guess?.time || "");
-  const [amount, setAmount] = useState(draft.roles_guess?.amount || "");
-  const [dims, setDims] = useState<string[]>(draft.roles_guess?.dims || []);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-
-  const colNames = draft.columns.map((c) => c.name);
-  const numericCols = draft.columns
-    .filter((c) => /INT|DOUBLE|FLOAT|DECIMAL|REAL|HUGEINT/i.test(c.type))
-    .map((c) => c.name);
-
-  function toggleDim(n: string) {
-    setDims((d) => (d.includes(n) ? d.filter((x) => x !== n) : d.length >= 3 ? d : [...d, n]));
-  }
-
-  async function confirm() {
-    setBusy(true);
-    setErr("");
-    try {
-      const body: Record<string, unknown> = { draft_id: draft.draft_id, table: table.trim() };
-      if (time) body.roles = { time, amount: amount || null, dims };
-      const r = await fetch("/api/upload/confirm", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(60_000),
-      });
-      const d = await r.json();
-      if (!r.ok || !d.ok) throw new Error(d.detail?.reason || d.reason || `HTTP ${r.status}`);
-      onConfirmed({ kind: "data", table: d.table, rows: d.rows, file: draft.filename });
-    } catch (e: any) {
-      setErr(e?.message || "入库失败");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div className="up-panel">
-      <div className="up-head">
-        <span className="up-title">确认上传「{draft.filename}」</span>
-        <span className="up-meta">
-          {Number(draft.rows || 0).toLocaleString()} 行 · {draft.columns.length} 列
-          {(draft.pii_columns || []).length > 0 &&
-            ` · ${draft.pii_columns!.length} 列疑似隐私（${draft.pii_columns!.join("、")}）`}
-        </span>
-      </div>
-      {draft.roles_guess?.time || draft.roles_guess?.amount ? (
-        <div className="up-auto">✓ 已自动识别列角色，直接点「确认入库」即可，不合适再手动调整</div>
-      ) : (
-        <div className="up-auto warn">没认出日期列：仍可入库并提问，但这份数据生成不了趋势看板</div>
-      )}
-      {(draft.warnings || []).map((w, i) => (
-        <div className="up-warn" key={i}>{w}</div>
-      ))}
-      <div className="up-row">
-        <label className="up-field">
-          <span className="up-q">入库表名</span>
-          <input value={table} onChange={(e) => setTable(e.target.value)} spellCheck={false} />
-          <span className="up-ex">以后提问用这个名字点名这份数据，改不改都行</span>
-        </label>
-        <label className="up-field">
-          <span className="up-q">时间列 · 哪一列是日期？</span>
-          <select value={time} onChange={(e) => setTime(e.target.value)}>
-            <option value="">（没有日期列）</option>
-            {colNames.map((n) => (
-              <option key={n} value={n}>{n}</option>
-            ))}
-          </select>
-          <span className="up-ex">月度趋势图、看板时间范围靠它 · 如：日期、下单时间</span>
-        </label>
-        <label className="up-field">
-          <span className="up-q">金额列 · 哪一列是钱？</span>
-          <select value={amount} onChange={(e) => setAmount(e.target.value)}>
-            <option value="">（没有金额列）</option>
-            {numericCols.map((n) => (
-              <option key={n} value={n}>{n}</option>
-            ))}
-          </select>
-          <span className="up-ex">看板的「金额合计 / 平均单笔」靠它 · 如：销售额、营业额</span>
-        </label>
-      </div>
-      <div className="up-dims">
-        <span className="up-dims-label">维度列 · 哪些是分类？（用于看板的占比饼图 / 排行榜，最多 3 个）</span>
-        {colNames
-          .filter((n) => n !== time && n !== amount)
-          .map((n) => (
-            <button
-              key={n}
-              type="button"
-              className={"up-dim" + (dims.includes(n) ? " on" : "")}
-              onClick={() => toggleDim(n)}
-            >
-              {n}
-            </button>
-          ))}
-      </div>
-      {err ? <div className="up-err">{err}</div> : null}
-      <div className="up-actions">
-        <button className="btn-primary" onClick={() => void confirm()} disabled={busy || !table.trim()}>
-          {busy ? "入库中…" : "确认入库"}
-        </button>
-        <button className="btn-db-ghost" onClick={onCancel} disabled={busy}>
-          取消
-        </button>
-        <span className="up-hint">确认后 AI 自动生成看板 · Agent 立即可查这张表</span>
-      </div>
-    </div>
-  );
-}
-
 export default function ChatPage({
   active,
   chat,
@@ -282,6 +150,7 @@ export default function ChatPage({
     } catch {
       /* 隐私模式 */
     }
+    window.dispatchEvent(new CustomEvent("skill-lock-changed", { detail: id }));
   };
 
   const activeProfile = profiles.find((p) => p.active) || null;
@@ -394,6 +263,69 @@ export default function ChatPage({
       setChips((cs) => cs.map((x) => (x.id === id ? { ...x, status: "error", error: msg } : x)));
     }
   }
+
+  const [dragActive, setDragActive] = useState(false);
+  const dragDepth = useRef(0);
+  const uploadBatchRef = useRef<(files: File[]) => void>(() => {});
+  uploadBatchRef.current = (files: File[]) => {
+    for (const f of files) void uploadFile(f);
+  };
+
+  // 整个聊天窗口（含对话框区域）支持拖入文件 + Ctrl+V 粘贴文件；
+  // 只在聊天页激活时监听 window，避免影响数据页自己的拖拽区，也防止浏览器默认打开 CSV。
+  useEffect(() => {
+    if (!active) return;
+    const isFileDrag = (dt: DataTransfer | null) =>
+      !!dt && Array.from(dt.types || []).includes("Files");
+    const onDragEnter = (e: DragEvent) => {
+      if (!isFileDrag(e.dataTransfer)) return;
+      e.preventDefault();
+      dragDepth.current += 1;
+      setDragActive(true);
+    };
+    const onDragOver = (e: DragEvent) => {
+      if (!isFileDrag(e.dataTransfer)) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+    };
+    const onDragLeave = (e: DragEvent) => {
+      if (!isFileDrag(e.dataTransfer)) return;
+      dragDepth.current = Math.max(0, dragDepth.current - 1);
+      if (dragDepth.current === 0 || !e.relatedTarget) {
+        if (!e.relatedTarget) dragDepth.current = 0;
+        if (dragDepth.current === 0) setDragActive(false);
+      }
+    };
+    const onDrop = (e: DragEvent) => {
+      if (!e.dataTransfer) return;
+      e.preventDefault();
+      dragDepth.current = 0;
+      setDragActive(false);
+      const files = Array.from(e.dataTransfer.files || []);
+      if (files.length) uploadBatchRef.current(files);
+    };
+    const onPaste = (e: ClipboardEvent) => {
+      const files = Array.from(e.clipboardData?.files || []);
+      if (files.length) {
+        e.preventDefault();
+        uploadBatchRef.current(files);
+      }
+    };
+    window.addEventListener("dragenter", onDragEnter);
+    window.addEventListener("dragover", onDragOver);
+    window.addEventListener("dragleave", onDragLeave);
+    window.addEventListener("drop", onDrop);
+    window.addEventListener("paste", onPaste);
+    return () => {
+      window.removeEventListener("dragenter", onDragEnter);
+      window.removeEventListener("dragover", onDragOver);
+      window.removeEventListener("dragleave", onDragLeave);
+      window.removeEventListener("drop", onDrop);
+      window.removeEventListener("paste", onPaste);
+      dragDepth.current = 0;
+      setDragActive(false);
+    };
+  }, [active]);
 
   /* ---------- 语音输入：点击开始 / 再点停止识别，识别文字追加进输入框 ---------- */
 
@@ -541,6 +473,15 @@ export default function ChatPage({
 
   return (
     <section className="page chat-page" hidden={!active}>
+      {dragActive ? (
+        <div className="drop-veil" data-testid="drop-veil">
+          <div className="drop-veil-box">
+            <Icon name="clip" size={28} />
+            <div className="drop-veil-title">松开鼠标上传文件</div>
+            <div className="drop-veil-sub">CSV / Excel 进确认面板（也可直接 Ctrl+V 粘贴） · Word / PDF 进知识库</div>
+          </div>
+        </div>
+      ) : null}
       <div className="wb-chat-shell">
       <div className="wb-chat-center">
       <div className="thread" id="thread" ref={threadRef}>
@@ -717,7 +658,7 @@ export default function ChatPage({
             <span className="cb-dot" />
             {boundaryText}
           </div>
-          <div className="composer-box" id="composerBox">
+          <div className={"composer-box" + (dragActive ? " drag-over" : "")} id="composerBox">
             <textarea
               id="input"
               ref={boxRef}
@@ -748,6 +689,8 @@ export default function ChatPage({
                 </button>
                 <span className="ct-sep" />
                 <ModelPicker />
+                <SkillPicker value={lockedSkill} onChange={changeLockedSkill} compact />
+                <DataSourcePicker compact />
               </div>
               <div className="ct-right">
                 <button

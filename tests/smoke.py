@@ -795,6 +795,61 @@ def test_upload_data_flow():
     print("[OK] 上传编码兜底：GBK CSV 与 XLSX 均可解析")
 
 
+def test_upload_roles_guess():
+    """看板列角色识别：餐饮 CSV（月份/营业收入/成本排除）高置信折叠；含糊样本低置信走展开分支。"""
+    from app import uploads
+
+    catering_csv = (
+        "月份,营业收入,食材成本,人工成本,租金,平台抽佣,水电燃气,其他费用,订单数\n"
+        "2025-12,486000,156000,108000,58000,19400,14600,15800,12400\n"
+        "2026-01,512000,164000,112000,58000,20500,15200,16400,12900\n"
+        "2026-02,438000,140000,104000,58000,17500,13800,14900,11100\n"
+    )
+    r = uploads.ingest_data_upload("餐饮门店月度经营数据-模拟.csv", catering_csv.encode("utf-8"))
+    assert r["ok"], r
+    g = r["roles_guess"]
+    assert g["time"] == "月份", g
+    assert g["amount"] == "营业收入", f"金额列应猜中营业收入而非食材成本等费用列：{g}"
+    assert g["amount"] != "食材成本" and g["confident"] is True, g
+    # 模拟用户在折叠摘要面板「不填任何字段直接确认」：前端会把预选 roles 原样传回
+    rc = uploads.confirm_upload(
+        r["draft_id"],
+        roles={"time": g["time"], "amount": g["amount"], "dims": g["dims"]},
+    )
+    assert rc["ok"], rc
+    entry = next((t for t in uploads.list_uploads()["tables"] if t["name"] == rc["table"]), None)
+    assert entry and entry["roles"] and entry["roles"]["time"] == "月份" and entry["roles"]["amount"] == "营业收入", entry
+    # YYYY-MM 月度字符串也必须直接出看板（不回退内置库）：12m 窗口含全部 3 个月营业收入
+    from app.dashboard import build_dashboard
+    dash = build_dashboard("12m", source=rc["table"])
+    assert dash.get("source") == rc["table"] and not dash.get("source_fallback"), dash.get("note")
+    assert dash["kpis"] and dash["kpis"][0]["value"] == 486000 + 512000 + 438000, dash["kpis"]
+    assert uploads.remove_upload(rc["table"])["ok"]
+
+    # 列名含糊、采样值也不是日期 → 置信度不足，confident=False（前端据此默认展开高级设置）
+    amb_csv = "甲列,乙列,丙列\nabc,1001,3.5\ndef,1002,7.1\nghi,1003,9.2\n"
+    ra = uploads.ingest_data_upload("含糊样本.csv", amb_csv.encode("utf-8"))
+    assert ra["ok"], ra
+    ga = ra["roles_guess"]
+    assert not ga["confident"] and ga["time"] is None and ga["amount"] is None, ga
+    assert (not ga["confident"]) is True, "不确定样本应走确认面板默认展开分支"
+
+    # 两个并列日期列（下单/支付时间）→ 不确定；账期/流水等新词与成本排除
+    multi = uploads.guess_roles([
+        {"name": "下单时间", "type": "TIMESTAMP", "sample": ["2026-01-01 10:00:00"]},
+        {"name": "支付时间", "type": "TIMESTAMP", "sample": ["2026-01-01 10:05:00"]},
+        {"name": "流水", "type": "DECIMAL(18,2)", "sample": [120.5]},
+        {"name": "成本金额", "type": "DOUBLE", "sample": [60.0]},
+    ])
+    assert multi["amount"] == "流水" and multi["confident"] is False, multi
+    val_only = uploads.guess_roles([
+        {"name": "col_a", "type": "VARCHAR", "sample": ["2026-10", "2026-11", "2026-12"]},
+        {"name": "col_b", "type": "INTEGER", "sample": [10, 20, 30]},
+    ], sample_values={"col_a": ["2026-10", "2026-11", "2026-12"], "col_b": [10, 20, 30]})
+    assert val_only["time"] == "col_a" and val_only["time_confidence"] >= 0.8, val_only
+    print("[OK] 列角色识别：餐饮月份/营业收入命中+成本排除+确认看板角色；含糊/并列日期展开分支；采样值推断")
+
+
 def test_upload_doc_flow():
     """上传文档链路：提取文本 -> 用户语料 -> RAG 立即可检索 -> 删除。"""
     from app import uploads
@@ -1908,6 +1963,7 @@ if __name__ == "__main__":
     test_eval_retrieval_items()
     test_eval_dynamic_dates()
     test_upload_data_flow()
+    test_upload_roles_guess()
     test_upload_doc_flow()
     test_samples_injection()
     test_profile_table()

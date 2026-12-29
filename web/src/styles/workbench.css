@@ -544,3 +544,84 @@ body.dark .wb-task-submit { background: var(--accent); color: #14101f; border-co
 
 /* 输入框工具条左右间距统一 */
 .chat-page .ct-left, .chat-page .ct-right { gap: 6px; }
+
+/* ---------- 输入框工具栏：技能 / 数据源与模型选择器同行 ---------- */
+.chat-page .ct-left { flex-wrap: wrap; min-width: 0; }
+.composer-model .pop-label { max-width: 128px; }
+.skill-picker-ct .pop-menu, .ds-picker-ct .pop-menu {
+  left: 0; right: auto; top: auto; bottom: calc(100% + 10px);
+}
+
+/* ---------- 自定义下拉 Select：白底灰边圆角、悬停淡灰、选中紫色小点缀 ---------- */
+.sel-wrap { position: relative; display: inline-flex; min-width: 0; vertical-align: middle; }
+.sel-block { display: flex; width: 100%; flex: 1; }
+.sel-inline { display: inline-flex; width: auto; min-width: 136px; }
+.sel-trigger.pop-trigger {
+  width: 100%; justify-content: space-between; gap: 8px; height: 34px; padding: 0 10px;
+  border: 1px solid var(--line); border-radius: 8px; background: #fff;
+  color: var(--text); font-size: 13px; font-weight: 400;
+}
+.sel-trigger.pop-trigger:hover, .sel-trigger.pop-trigger.open, .sel-trigger.pop-trigger:focus-visible {
+  background: var(--bg); border-color: #d0d5dd; color: var(--text); box-shadow: none;
+}
+.sel-value { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sel-value.placeholder { color: var(--faint); }
+.pg-field .sel-wrap span.sel-value { width: auto; flex: 1; }
+.sel-menu {
+  top: calc(100% + 4px); min-width: 180px; max-width: min(340px, 92vw); max-height: 244px;
+  overflow-y: auto; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 4px;
+}
+.sel-menu.up { top: auto; bottom: calc(100% + 6px); }
+.sel-block .sel-menu { left: 0; right: 0; min-width: 0; }
+.sel-menu .pop-item { border-radius: 7px; padding: 7px 10px; }
+.sel-menu .pop-item:hover, .sel-menu .pop-item.sel-hover { background: var(--bg); }
+.sel-menu .pop-item.on { background: transparent; }
+.sel-menu .pop-item.on:hover, .sel-menu .pop-item.on.sel-hover { background: var(--bg); }
+.sel-item-body { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
+.sel-name { font-size: 13px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sel-menu .pop-item.on .sel-name { color: var(--accent); font-weight: 500; }
+.sel-dot { width: 6px; height: 6px; border-radius: 50%; background: transparent; flex: none; }
+.sel-dot.on { background: var(--accent); }
+.pg-field .sel-wrap span.sel-dot { width: 6px; flex: none; }
+.sel-menu::-webkit-scrollbar-thumb, .pop-menu::-webkit-scrollbar-thumb { background: var(--line); border-radius: 3px; }
+.sel-menu::-webkit-scrollbar-thumb:hover, .pop-menu::-webkit-scrollbar-thumb:hover { background: #c4c9d4; }
+.wb-task-filters .sel-inline .sel-trigger { height: 32px; border-radius: 8px; }
+
+/* ---------- 上传确认面板：识别摘要折叠 + 高级设置 ---------- */
+.up-summary {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  padding: 7px 10px; margin: 4px 0 8px; border: 1px solid var(--line-2); border-radius: 8px;
+  background: #fff; font-size: 12px;
+}
+.up-summary-text { color: var(--text); font-weight: 500; }
+.up-summary-acts { display: inline-flex; gap: 10px; }
+.up-text-btn {
+  border: none; background: transparent; color: var(--accent); font-size: 12px;
+  font-family: inherit; cursor: pointer; padding: 2px 4px; border-radius: 4px;
+}
+.up-text-btn:hover { background: var(--accent-weak); }
+.up-text-btn.muted { color: var(--muted); }
+.up-advanced {
+  border: 1px dashed var(--line); border-radius: 8px; padding: 8px 10px; margin: 4px 0 8px; background: #fff;
+}
+.up-adv-head { font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
+.up-table-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.up-table-row input {
+  border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; font-size: 12px;
+  font-family: inherit; background: var(--bg); color: var(--text); min-width: 200px;
+}
+
+/* ---------- 文件拖入虚线提示层 ---------- */
+.src-drop.drag-over { border-color: var(--accent); background: var(--accent-weak); border-width: 2px; }
+.composer-box.drag-over { outline: 2px dashed var(--accent); outline-offset: 3px; }
+.drop-veil {
+  position: fixed; inset: 0; z-index: 200; background: rgba(255, 255, 255, .86);
+  backdrop-filter: blur(2px); display: flex; align-items: center; justify-content: center; pointer-events: none;
+}
+.drop-veil-box {
+  display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 32px 56px;
+  border: 2px dashed var(--accent); border-radius: 18px; background: #fff; color: var(--accent);
+  box-shadow: var(--shadow-card);
+}
+.drop-veil-title { font-size: 17px; font-weight: 600; color: var(--text); }
+.drop-veil-sub { font-size: 13px; color: var(--muted); }

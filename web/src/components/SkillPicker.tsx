@@ -23,9 +23,12 @@ export type SkillItem = {
 export default function SkillPicker({
   value,
   onChange,
+  compact = false,
 }: {
   value: string | null;
   onChange: (id: string | null) => void;
+  /** compact：放在输入框工具栏里（与模型选择器同款触发器样式，弹层向上展开） */
+  compact?: boolean;
 }) {
   const [groups, setGroups] = useState<SkillItem[]>([]);
   const [methods, setMethods] = useState<SkillItem[]>([]);
@@ -67,9 +70,10 @@ export default function SkillPicker({
   };
 
   return (
-    <div className="model-wrap" ref={wrapRef}>
+    <div className={compact ? "model-wrap composer-model skill-picker-ct" : "model-wrap"} ref={wrapRef}>
       <button
-        className="pop-trigger"
+        type="button"
+        className={compact ? "pop-trigger wb-model-trigger" : "pop-trigger"}
         title={current ? `当前锁定行业包：${current.name}，点击切换` : "自动选择行业包（未命中行业时用通用分析）"}
         onClick={() => setOpen((v) => !v)}
       >
@@ -78,7 +82,7 @@ export default function SkillPicker({
         <Icon name="caret" size={12} className="caret" />
       </button>
       {open ? (
-        <div className="pop-menu down" role="menu" aria-label="选择技能包">
+        <div className={compact ? "pop-menu up" : "pop-menu down"} role="menu" aria-label="选择技能包">
           <div className="pop-head">行业主包（可锁定）</div>
           <button className={"pop-item" + (value ? "" : " on")} onClick={() => pick(null)}>
             <span className="pop-item-body">

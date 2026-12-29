@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import Select from "../components/Select";
 import { llmBody } from "../hooks/useChat";
 import { checkHint, eventView } from "../lib/events";
 
@@ -277,14 +278,16 @@ export default function TasksPage({ active, preset }: { active: boolean; preset?
         </div>
 
         <div className="wb-task-filters">
-          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} title="按状态筛选">
-            {STATUS_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-                {o.value && counts[o.value] != null ? `（${counts[o.value]}）` : ""}
-              </option>
-            ))}
-          </select>
+          <Select
+            className="sel-inline"
+            value={statusFilter}
+            onChange={setStatusFilter}
+            ariaLabel="按状态筛选"
+            options={STATUS_OPTIONS.map((o) => ({
+              value: o.value,
+              label: o.label + (o.value && counts[o.value] != null ? `（${counts[o.value]}）` : ""),
+            }))}
+          />
           <input
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}

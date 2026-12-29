@@ -58,9 +58,22 @@ _PII_RE = re.compile(
 )
 
 # 看板列角色猜测：只做预选，最终以用户在确认面板的标注为准（HITL）
-_TIME_RE = re.compile(r"date|time|day|month|日期|时间", re.IGNORECASE)
+_TIME_RE = re.compile(
+    r"date|time|day|month|year|日期|时间|月份|年月|账期|统计期",
+    re.IGNORECASE,
+)
 _AMT_RE = re.compile(
-    r"amount|amt|gmv|sales|revenue|price|金额|销售额|营收|实付|总价|单价",
+    r"amount|amt|gmv|sales|revenue|price|金额|销售额|营收|实付|总价|单价"
+    r"|营业收入|收入|营业额|流水",
+    re.IGNORECASE,
+)
+# 收入类优先级高于泛金额词；成本/费用类列不当金额（如「食材成本」「成本金额」）
+_INCOME_RE = re.compile(
+    r"revenue|sales|gmv|营业收入|营收|收入|营业额|流水|销售额",
+    re.IGNORECASE,
+)
+_COST_RE = re.compile(
+    r"成本|费用|支出|租金|房租|抽佣|佣金|工资|水电|cost|expense|fee|rent|commission",
     re.IGNORECASE,
 )
 _DIM_RE = re.compile(
@@ -68,28 +81,151 @@ _DIM_RE = re.compile(
     r"|品类|类别|类型|地区|区域|城市|渠道|商品|品牌|店铺",
     re.IGNORECASE,
 )
-_NUMERIC_TYPES = {"DOUBLE", "FLOAT", "REAL", "DECIMAL", "BIGINT", "INTEGER",
-                  "HUGEINT", "SMALLINT", "TINYINT", "INT", "INT32", "INT64"}
+_NUMERIC_RE = re.compile(
+    r"^(DOUBLE|FLOAT|REAL|DECIMAL|NUMERIC|BIGINT|INTEGER|HUGEINT|SMALLINT|TINYINT|INT)",
+    re.IGNORECASE,
+)
+_DATE_FORMATS = (
+    "%Y-%m", "%Y/%m", "%Y.%m", "%Y-%m-%d", "%Y/%m/%d", "%Y.%m.%d",
+    "%Y年%m月", "%Y年%m月%d日", "%Y-%m-%d %H:%M:%S", "%Y/%m/%d %H:%M:%S",
+    "%Y-%m-%dT%H:%M:%S",
+)
 
 
-def guess_roles(columns: list[dict]) -> dict:
-    """按列名/类型猜看板列角色（时间/金额/维度），仅作为确认面板的预选值。"""
+def _is_date_like(v) -> bool:
+    if v is None or isinstance(v, (int, float)):
+        return False
+    if isinstance(v, datetime):
+        return True
+    s = str(v).strip()
+    if not re.match(r"^\d{4}[-/.年]", s):
+        return False
+    for fmt in _DATE_FORMATS:
+        try:
+            datetime.strptime(s[:19] if "%H" not in fmt else s[:19], fmt)
+            # 带秒格式必须整串匹配长度，避免 "2026-11-01 10:00:00abc" 误判
+            if len(s) > len(datetime(2026, 1, 1).strftime(fmt)):
+                continue
+            return True
+        except ValueError:
+            continue
+    return False
+
+
+def _date_like_ratio(vals: list) -> float:
+    items = [v for v in (vals or []) if v is not None and str(v).strip() != ""]
+    if not items:
+        return 0.0
+    return sum(1 for v in items if _is_date_like(v)) / len(items)
+
+
+def _is_numeric_type(t: str) -> bool:
+    return bool(_NUMERIC_RE.match(t))
+
+
+def _is_small_month_int(vals: list) -> bool:
+    items = [v for v in (vals or []) if v is not None and str(v).strip() != ""]
+    if not items:
+        return False
+    try:
+        return all(float(v).is_integer() and 1 <= float(v) <= 12 for v in items)
+    except (TypeError, ValueError):
+        return False
+
+
+def guess_roles(columns: list[dict], sample_values: dict[str, list] | None = None) -> dict:
+    """猜看板列角色（时间/金额/维度），结合列名正则与列值采样互相印证并给出置信度。
+
+    返回 {time, amount, dims, time_confidence, amount_confidence, confident}：
+    confident=True 表示识别有把握，确认面板折叠成一行摘要；False 时前端展开让用户核对。
+    sample_values 可选传入 {列名: [采样值]}（缺省回退列里的 sample 字段，兼容单参调用）。
+    """
     by = {c["name"]: c for c in columns}
     names = [c["name"] for c in columns]
     types = {n: str(by[n]["type"]).upper() for n in names}
 
-    time_col = next(
-        (n for n in names if _TIME_RE.search(n) or types[n].startswith(("DATE", "TIMESTAMP"))),
-        None,
-    )
-    numeric = [n for n in names if types[n] in _NUMERIC_TYPES]
-    amount_col = next((n for n in numeric if _AMT_RE.search(n)), None)
+    def vals_of(n: str) -> list:
+        if sample_values is not None and n in sample_values:
+            return sample_values[n] or []
+        return by[n].get("sample") or []
+
+    # 时间列候选：列名正则 / DATE 类型 / 采样值日期比例三路印证
+    time_cands: list[tuple[str, float]] = []
+    for n in names:
+        name_hit = bool(_TIME_RE.search(n))
+        type_hit = types[n].startswith(("DATE", "TIMESTAMP"))
+        vals = vals_of(n)
+        ratio = _date_like_ratio(vals)
+        conf = 0.0
+        if type_hit:
+            conf = 0.98 if (name_hit or ratio >= 0.6) else 0.9
+        elif name_hit and vals:
+            if ratio >= 0.6:
+                conf = 0.95
+            elif _is_small_month_int(vals) and re.search(r"月份|month", n, re.IGNORECASE):
+                conf = 0.85
+            else:
+                conf = 0.45     # 名字叫日期/月份但值完全不像日期，不可信
+        elif name_hit:
+            conf = 0.75
+        elif ratio >= 0.8:
+            conf = 0.85         # 列名含糊但采样值高度像 YYYY-MM / 日期
+        elif ratio >= 0.5:
+            conf = 0.6
+        if conf > 0:
+            time_cands.append((n, conf))
+    time_cands.sort(key=lambda x: -x[1])
+    time_col, time_conf = time_cands[0] if time_cands else (None, 0.0)
+    # 前两名分数接近（如「下单时间」和「支付时间」并列）：标记不确定，交给用户确认
+    if len(time_cands) > 1 and time_cands[0][1] - time_cands[1][1] < 0.1:
+        time_conf = min(time_conf, 0.68)
+
+    # 金额列候选：纯数值列中优先收入类列名；成本/费用类列排除；泛金额词次之
+    amount_cands: list[tuple[str, float]] = []
+    for n in names:
+        if not _is_numeric_type(types[n]):
+            continue
+        if _COST_RE.search(n):
+            continue
+        vals = vals_of(n)
+        numeric_ok = True
+        if vals:
+            non_empty = [v for v in vals if v is not None and str(v).strip() != ""]
+            try:
+                numeric_ok = bool(non_empty) and sum(
+                    1 for v in non_empty if isinstance(v, (int, float))
+                    or re.fullmatch(r"[-+]?\d+(\.\d+)?", str(v).strip().replace(",", ""))
+                ) / len(non_empty) >= 0.6
+            except Exception:
+                numeric_ok = False
+        conf = 0.0
+        if _INCOME_RE.search(n):
+            conf = 0.95 if numeric_ok else 0.5
+        elif _AMT_RE.search(n):
+            conf = 0.82 if numeric_ok else 0.5
+        if conf > 0:
+            amount_cands.append((n, conf))
+    amount_cands.sort(key=lambda x: -x[1])
+    amount_col, amount_conf = amount_cands[0] if amount_cands else (None, 0.0)
+    if len(amount_cands) > 1 and amount_cands[0][1] - amount_cands[1][1] < 0.1:
+        amount_conf = min(amount_conf, 0.68)
+
     dims = [
         n for n in names
         if n not in (time_col, amount_col) and types[n].startswith(("VARCHAR", "TEXT", "STRING"))
     ]
     dims.sort(key=lambda n: 0 if _DIM_RE.search(n) else 1)
-    return {"time": time_col, "amount": amount_col, "dims": dims[:3]}
+    confident = bool(
+        time_col and amount_col and time_conf >= 0.75 and amount_conf >= 0.75
+    )
+    return {
+        "time": time_col,
+        "amount": amount_col,
+        "dims": dims[:3],
+        "time_confidence": round(time_conf, 2),
+        "amount_confidence": round(amount_conf, 2),
+        "confident": confident,
+    }
 
 _lock = threading.Lock()
 _drafts: dict[str, dict] = {}         # draft_id -> 草稿（含原始 csv 文本，确认后释放）
@@ -210,14 +346,15 @@ def _cap_csv_rows(csv_text: str) -> tuple[str, str | None]:
     return buf.getvalue(), f"超过 {MAX_ROWS} 行上限，已截断（原 {total - 1} 数据行）"
 
 
-def _inspect_csv(csv_text: str) -> tuple[list[dict], int]:
-    """内存 DuckDB 推断列类型 + 取样值 + 行数（sample_size=-1 全量扫型更准）。"""
+def _inspect_csv(csv_text: str) -> tuple[list[dict], int, dict[str, list]]:
+    """内存 DuckDB 推断列类型 + 取样值 + 行数 + 20 条非空探针值（供角色推断，不写入注册表）。"""
     TMP_DIR.mkdir(parents=True, exist_ok=True)
     tmp = TMP_DIR / f"inspect_{uuid.uuid4().hex[:8]}.csv"
     # 写字节而非 write_text：Windows 文本模式会把 \n 再翻译成 \r\n，
     # 若 csv_text 已含 \r\n（如 xlsx 转换产物）会变成 \r\r\n 导致嗅探失败
     tmp.write_bytes(csv_text.encode("utf-8"))
     con = duckdb.connect()
+    probe: dict[str, list] = {}
     try:
         esc = tmp.as_posix().replace("'", "''")
         con.execute(f"CREATE TABLE draft AS SELECT * FROM read_csv_auto('{esc}', sample_size=-1)")
@@ -227,6 +364,12 @@ def _inspect_csv(csv_text: str) -> tuple[list[dict], int]:
             samples = con.execute(
                 f'SELECT DISTINCT "{cname}" FROM draft '
                 f'WHERE "{cname}" IS NOT NULL LIMIT 3').fetchall()
+            probe[cname] = [
+                _jsonable(r[0])
+                for r in con.execute(
+                    f'SELECT "{cname}" FROM draft '
+                    f'WHERE "{cname}" IS NOT NULL LIMIT 20').fetchall()
+            ]
             cols.append({
                 "name": cname,
                 "type": ctype,
@@ -234,7 +377,7 @@ def _inspect_csv(csv_text: str) -> tuple[list[dict], int]:
                 "pii": bool(_PII_RE.search(cname)),
                 "sample": [_jsonable(r[0]) for r in samples],
             })
-        return cols, rows
+        return cols, rows, probe
     finally:
         con.close()
         tmp.unlink(missing_ok=True)
@@ -255,7 +398,7 @@ def ingest_data_upload(filename: str, data: bytes) -> dict:
     if not csv_text.strip():
         return {"ok": False, "reason": "文件内容为空"}
     try:
-        columns, rows = _inspect_csv(csv_text)
+        columns, rows, probe = _inspect_csv(csv_text)
     except Exception as e:
         return {"ok": False, "reason": f"解析失败：{e}"}
     if not columns:
@@ -282,7 +425,7 @@ def ingest_data_upload(filename: str, data: bytes) -> dict:
         "table": _drafts[draft_id]["table"], "filename": filename,
         "rows": rows, "columns": columns, "warnings": warnings,
         "pii_columns": pii_cols,
-        "roles_guess": guess_roles(columns),
+        "roles_guess": guess_roles(columns, sample_values=probe),
     }
 
 

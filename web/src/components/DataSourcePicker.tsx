@@ -6,7 +6,7 @@ type SourceTable = { name: string; display?: string; rows?: number | null; filen
 const LS_DS = "xihuang_datasource_v2";
 
 /** 数据源选择器：自定义浮层（替代原生 select），选项与默认值沿用 xihuang_datasource_v2。 */
-export default function DataSourcePicker() {
+export default function DataSourcePicker({ compact = false }: { compact?: boolean }) {
   const [ds, setDs] = useState<string>(() => {
     try {
       return localStorage.getItem(LS_DS) || "builtin";
@@ -18,11 +18,19 @@ export default function DataSourcePicker() {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
+  const loadUploads = () => {
     fetch("/api/datasources")
       .then((r) => r.json())
       .then((d) => setUploads(Array.isArray(d.uploads) ? d.uploads : []))
       .catch(() => {});
+  };
+
+  // 挂载 + 确认入库广播 + 打开浮层时刷新上传表列表（新传的表不必刷新页面就能选）
+  useEffect(() => {
+    loadUploads();
+    const onChanged = () => loadUploads();
+    window.addEventListener("datasources-changed", onChanged);
+    return () => window.removeEventListener("datasources-changed", onChanged);
   }, []);
 
   useEffect(() => {
@@ -55,18 +63,22 @@ export default function DataSourcePicker() {
   const label = ds === "builtin" ? "内置数据" : current?.display || current?.name || ds;
 
   return (
-    <div className="model-wrap" ref={wrapRef}>
+    <div className={compact ? "model-wrap composer-model ds-picker-ct" : "model-wrap"} ref={wrapRef}>
       <button
-        className="pop-trigger"
+        type="button"
+        className={compact ? "pop-trigger wb-model-trigger" : "pop-trigger"}
         title="数据源：内置 DuckDB 与上传文件表都在语义层可查，此处用于声明本次分析的数据源"
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => {
+          if (!open) loadUploads();
+          setOpen((v) => !v);
+        }}
       >
         <Icon name="data" size={14} />
-        <span className="pop-label">{label}</span>
+        <span className="pop-label">数据：{label}</span>
         <Icon name="caret" size={12} className="caret" />
       </button>
       {open ? (
-        <div className="pop-menu down" role="menu" aria-label="选择数据源">
+        <div className={compact ? "pop-menu up" : "pop-menu down"} role="menu" aria-label="选择数据源">
           <div className="pop-head">数据源</div>
           <button className={"pop-item" + (ds === "builtin" ? " on" : "")} onClick={() => pick("builtin")}>
             <span className="pop-item-body">
